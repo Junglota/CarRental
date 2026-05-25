@@ -1,0 +1,64 @@
+@import './base.css';
+@import 'tailwindcss';
+
+@theme {
+  --color-background: #131313;
+  --color-on-background: #f8fafc;
+  --color-surface: #1b1b1d;
+  --color-on-surface: #f7f7f8;
+  --color-on-surface-variant: #aeb4bf;
+  --color-surface-container: #25272b;
+  --color-surface-container-lowest: #101012;
+  --color-surface-container-highest: #34373d;
+  --color-primary: #d6a84f;
+  --color-primary-container: #f1b94b;
+  --color-on-primary-container: #14100a;
+  --color-outline-variant: #414754;
+
+  --font-body-md: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-body-sm: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-headline-h1: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-headline-h2: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-label-caps: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-data-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.5rem;
+  --text-body-md: 1rem;
+  --text-body-md--line-height: 1.625rem;
+  --text-headline-h1: clamp(3.25rem, 8vw, 7rem);
+  --text-headline-h1--line-height: 0.92;
+  --text-headline-h1--letter-spacing: 0;
+  --text-headline-h2: 1.25rem;
+  --text-headline-h2--line-height: 1.35;
+  --text-label-caps: 0.75rem;
+  --text-label-caps--line-height: 1rem;
+  --text-data-mono: 0.875rem;
+  --text-data-mono--line-height: 1.25rem;
+
+  --spacing-container-padding: clamp(1.25rem, 4vw, 3.5rem);
+  --spacing-stack-sm: 0.75rem;
+  --spacing-stack-md: 1.25rem;
+  --spacing-stack-lg: clamp(2rem, 5vw, 4.5rem);
+}
+
+@layer base {
+  #app {
+    min-height: 100vh;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
