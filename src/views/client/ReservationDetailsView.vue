@@ -111,17 +111,15 @@ const backToVehiclesQuery = computed(() => ({
   dropoffTime: reservation.dropoffTime,
 }))
 
-const loginRedirect = computed(() => {
-  const query = new URLSearchParams({
-    vehicleId: String(selectedVehicle.value.id),
-    pickupDate: reservation.pickupDate,
-    pickupTime: reservation.pickupTime,
-    dropoffDate: reservation.dropoffDate,
-    dropoffTime: reservation.dropoffTime,
-  })
+const paymentQuery = computed(() => ({
+  vehicleId: String(selectedVehicle.value.id),
+  pickupDate: reservation.pickupDate,
+  pickupTime: reservation.pickupTime,
+  dropoffDate: reservation.dropoffDate,
+  dropoffTime: reservation.dropoffTime,
+  total: String(total.value),
+}))
 
-  return `/reservation?${query.toString()}`
-})
 </script>
 
 <template>
@@ -306,7 +304,7 @@ const loginRedirect = computed(() => {
           </div>
 
           <RouterLink
-            :to="{ name: 'client-login', query: { redirect: loginRedirect } }"
+            :to="{ name: 'payment-portal', query: paymentQuery }"
             class="w-full bg-primary-container text-on-primary-container py-4 rounded-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all"
           >
             Confirm reservation

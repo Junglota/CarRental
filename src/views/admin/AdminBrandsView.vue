@@ -1,0 +1,483 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import AdminShell from '../../components/admin/AdminShell.vue'
+import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+
+type Brand = {
+  id: string
+  description: string
+  status: 'Active' | 'Inactive'
+}
+
+const brands: Brand[] = [
+  { id: 'B-001', description: 'Toyota', status: 'Active' },
+  { id: 'B-002', description: 'Honda', status: 'Active' },
+  { id: 'B-003', description: 'Kia', status: 'Inactive' },
+]
+
+const totals = [
+  { label: 'Total Marcas', value: '3', icon: 'sell' },
+  { label: 'Activas', value: '2', icon: 'check_circle' },
+  { label: 'Inactivas', value: '1', icon: 'pause_circle' },
+]
+
+const isFormOpen = ref(false)
+const formMode = ref<'create' | 'edit'>('create')
+const filters = reactive({
+  description: '',
+  status: '',
+})
+const form = reactive<Brand>({
+  id: 'B-004',
+  description: 'Nissan',
+  status: 'Active',
+})
+
+function openCreateForm() {
+  formMode.value = 'create'
+  form.id = 'B-004'
+  form.description = 'Nissan'
+  form.status = 'Active'
+  isFormOpen.value = true
+}
+
+function openEditForm(brand: Brand) {
+  formMode.value = 'edit'
+  form.id = brand.id
+  form.description = brand.description
+  form.status = brand.status
+  isFormOpen.value = true
+}
+
+function closeForm() {
+  isFormOpen.value = false
+}
+
+const filteredBrands = computed(() =>
+  brands.filter((brand) => {
+    const descriptionMatches = brand.description.toLowerCase().includes(filters.description.toLowerCase().trim())
+    const statusMatches = !filters.status || brand.status === filters.status
+
+    return descriptionMatches && statusMatches
+  }),
+)
+
+function clearFilters() {
+  filters.description = ''
+  filters.status = ''
+}
+</script>
+
+<template>
+  <AdminShell active-section="brands" search-placeholder="Search brands..." title="Brands">
+    <div class="brands-page">
+      <section class="catalog-hero">
+        <div>
+          <p>Gestion de Marcas</p>
+          <h1>Configura y administra las marcas minimas de la flota.</h1>
+        </div>
+        <button type="button" @click="openCreateForm">
+          <span class="material-symbols-outlined">add_circle</span>
+          Add New Brand
+        </button>
+      </section>
+
+      <section class="summary-grid">
+        <article v-for="total in totals" :key="total.label">
+          <span class="material-symbols-outlined">{{ total.icon }}</span>
+          <div>
+            <p>{{ total.label }}</p>
+            <strong>{{ total.value }}</strong>
+          </div>
+        </article>
+      </section>
+
+      <AdminFilterPanel>
+        <label>
+          <span>Descripcion</span>
+          <input v-model="filters.description" type="search" placeholder="Buscar marca..." />
+        </label>
+
+        <label>
+          <span>Estado</span>
+          <select v-model="filters.status">
+            <option value="">Todos los estados</option>
+            <option>Active</option>
+            <option>Inactive</option>
+          </select>
+        </label>
+
+        <template #actions>
+          <button class="filter-primary" type="button">
+            <span class="material-symbols-outlined">filter_list</span>
+            Filtrar
+          </button>
+          <button class="filter-secondary" type="button" @click="clearFilters">Limpiar</button>
+        </template>
+      </AdminFilterPanel>
+
+      <section class="catalog-card">
+        <div class="catalog-table">
+          <div class="catalog-row catalog-head">
+            <span>Identificador</span>
+            <span>Descripcion</span>
+            <span>Estado</span>
+            <span>Acciones</span>
+          </div>
+
+          <div v-for="brand in filteredBrands" :key="brand.id" class="catalog-row">
+            <strong>{{ brand.id }}</strong>
+            <span>{{ brand.description }}</span>
+            <span class="status-pill" :class="{ inactive: brand.status === 'Inactive' }">{{ brand.status }}</span>
+            <span class="action-buttons">
+              <button type="button" aria-label="Edit" @click="openEditForm(brand)">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button type="button" aria-label="Delete">
+                <span class="material-symbols-outlined">delete</span>
+              </button>
+            </span>
+          </div>
+        </div>
+
+        <footer class="catalog-footer">
+          <span>Mostrando {{ filteredBrands.length }} de {{ brands.length }} marcas</span>
+          <div>
+            <button type="button">Previous</button>
+            <button type="button">Next</button>
+          </div>
+        </footer>
+      </section>
+
+      <Teleport to="body">
+        <div v-if="isFormOpen" class="drawer-overlay" @click.self="closeForm">
+          <aside class="form-card" aria-modal="true" role="dialog">
+            <header>
+              <h2>{{ formMode === 'create' ? 'Nueva Marca' : 'Editar Marca' }}</h2>
+              <button type="button" aria-label="Close" @click="closeForm">
+                <span class="material-symbols-outlined">close</span>
+              </button>
+            </header>
+
+            <label>
+              <span>Identificador</span>
+              <input v-model="form.id" type="text" />
+            </label>
+
+            <label>
+              <span>Descripcion</span>
+              <input v-model="form.description" type="text" />
+            </label>
+
+            <label>
+              <span>Estado</span>
+              <select v-model="form.status">
+                <option>Active</option>
+                <option>Inactive</option>
+              </select>
+            </label>
+
+            <div class="info-box">
+              <span class="material-symbols-outlined">info</span>
+              <p>Las marcas se usaran para clasificar los modelos y vehiculos registrados.</p>
+            </div>
+
+            <footer>
+              <button type="button" @click="closeForm">Cancel</button>
+              <button type="button" @click="closeForm">Save Brand</button>
+            </footer>
+          </aside>
+        </div>
+      </Teleport>
+    </div>
+  </AdminShell>
+</template>
+
+<style scoped>
+.brands-page {
+  padding: 34px 28px 54px;
+}
+
+.catalog-hero {
+  align-items: end;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.catalog-hero p {
+  color: #f1b94b;
+  font-size: 0.78rem;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+  margin: 0 0 10px;
+  text-transform: uppercase;
+}
+
+.catalog-hero h1 {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  letter-spacing: 0;
+  line-height: 1;
+  margin: 0;
+  max-width: 760px;
+}
+
+.catalog-hero button,
+.catalog-footer button,
+.form-card button {
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  font-weight: 900;
+  gap: 8px;
+  justify-content: center;
+}
+
+.catalog-hero button {
+  background: #f1b94b;
+  color: #15110a;
+  min-height: 46px;
+  padding: 0 18px;
+}
+
+.summary-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 22px;
+}
+
+.summary-grid article,
+.catalog-card,
+.form-card {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 10px;
+}
+
+.summary-grid article {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  min-height: 104px;
+  padding: 20px;
+}
+
+.summary-grid article > .material-symbols-outlined {
+  align-items: center;
+  background: rgba(241, 185, 75, 0.12);
+  border-radius: 10px;
+  color: #f1b94b;
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+
+.summary-grid p {
+  color: #8f9aad;
+  margin: 0 0 4px;
+}
+
+.summary-grid strong {
+  font-size: 1.85rem;
+  line-height: 1;
+}
+
+.catalog-card {
+  overflow: hidden;
+}
+
+.catalog-table {
+  overflow-x: auto;
+}
+
+.catalog-row {
+  align-items: center;
+  border-bottom: 1px solid #252c39;
+  color: #c7cfdd;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 150px minmax(220px, 1fr) 120px 120px;
+  min-height: 70px;
+  padding: 0 20px;
+}
+
+.catalog-head {
+  color: #7f8a9e;
+  font-size: 0.74rem;
+  font-weight: 950;
+  letter-spacing: 0.1em;
+  min-height: 48px;
+  text-transform: uppercase;
+}
+
+.status-pill {
+  background: rgba(74, 222, 128, 0.12);
+  border-radius: 999px;
+  color: #74f0a0;
+  font-size: 0.75rem;
+  font-weight: 900;
+  padding: 6px 10px;
+  text-align: center;
+}
+
+.status-pill.inactive {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+.action-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.action-buttons button,
+.form-card header button {
+  background: #202633;
+  color: #dfe5ef;
+  height: 36px;
+  width: 36px;
+}
+
+.catalog-footer {
+  align-items: center;
+  color: #8f9aad;
+  display: flex;
+  justify-content: space-between;
+  padding: 16px 20px;
+}
+
+.catalog-footer div {
+  display: flex;
+  gap: 10px;
+}
+
+.catalog-footer button,
+.form-card footer button:first-child {
+  background: transparent;
+  border: 1px solid #2b3240;
+  color: #dfe5ef;
+  min-height: 38px;
+  padding: 0 14px;
+}
+
+.drawer-overlay {
+  background: rgba(5, 8, 13, 0.72);
+  display: flex;
+  inset: 0;
+  justify-content: flex-end;
+  position: fixed;
+  z-index: 50;
+}
+
+.form-card {
+  border-radius: 0;
+  box-shadow: -28px 0 70px rgba(0, 0, 0, 0.38);
+  display: grid;
+  gap: 18px;
+  max-width: min(420px, 100vw);
+  overflow-y: auto;
+  padding: 28px;
+  width: 420px;
+}
+
+.form-card header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.form-card h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.form-card label {
+  display: grid;
+  gap: 8px;
+}
+
+.form-card label > span {
+  color: #f1b94b;
+  font-size: 0.74rem;
+  font-weight: 950;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.form-card input,
+.form-card select {
+  background: #0f1117;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #f4f6fb;
+  min-height: 44px;
+  outline: 0;
+  padding: 0 12px;
+}
+
+.info-box p {
+  color: #8f9aad;
+  line-height: 1.45;
+}
+
+.info-box {
+  align-items: start;
+  background: rgba(241, 185, 75, 0.08);
+  border: 1px solid rgba(241, 185, 75, 0.18);
+  border-radius: 8px;
+  display: flex;
+  gap: 10px;
+  padding: 14px;
+}
+
+.info-box .material-symbols-outlined {
+  color: #f1b94b;
+}
+
+.info-box p {
+  margin: 0;
+}
+
+.form-card footer {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.form-card footer button:last-child {
+  background: #f1b94b;
+  color: #15110a;
+  min-height: 40px;
+}
+
+@media (max-width: 1040px) {
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .brands-page {
+    padding: 24px 16px 44px;
+  }
+
+  .catalog-hero {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .catalog-row {
+    min-width: 680px;
+  }
+
+  .catalog-footer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+}
+</style>

@@ -71,12 +71,12 @@ const redirect = computed(() => String(route.query.redirect ?? '/'))
               <a class="text-primary font-semibold" href="#">Forgot password?</a>
             </div>
 
-            <button
+            <RouterLink
+              :to="{ name: 'user-dashboard' }"
               class="w-full bg-primary-container text-on-primary-container py-4 rounded-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all"
-              type="button"
             >
               Sign in
-            </button>
+            </RouterLink>
           </form>
 
           <div class="border-t border-outline-variant/20 mt-stack-lg pt-stack-md text-center">
