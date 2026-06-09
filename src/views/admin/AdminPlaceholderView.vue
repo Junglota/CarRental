@@ -11,9 +11,6 @@ type AdminSection =
   | 'clients'
   | 'inspections'
   | 'rentals'
-  | 'reports'
-  | 'settings'
-  | 'support'
 
 defineProps<{
   activeSection: AdminSection
@@ -79,3 +76,7 @@ defineProps<{
   line-height: 1.5;
 }
 </style>
+
+
+
+

@@ -1,56 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/client/HomeView.vue'
-
-const adminPlaceholders = {
-  dashboard: {
-    title: 'Admin Dashboard',
-    description: 'Operational overview for rentals, fleet availability, inspection status, and business alerts.',
-  },
-  vehicleTypes: {
-    title: 'Vehicle Types',
-    description: 'Manage vehicle type catalog records such as automobile, SUV, cargo van, and truck.',
-  },
-  brands: {
-    title: 'Brands',
-    description: 'Manage vehicle brands including Toyota, Honda, Kia, BMW, Mercedes-Benz, and other fleet makers.',
-  },
-  models: {
-    title: 'Models',
-    description: 'Manage model records and associate them with brands before assigning vehicles to the fleet.',
-  },
-  fuelTypes: {
-    title: 'Fuel Types',
-    description: 'Manage fuel classifications such as gasoline, diesel, natural gas, hybrid, and electric.',
-  },
-  vehicles: {
-    title: 'Vehicles',
-    description: 'Manage physical fleet units, plates, VINs, availability, pricing, and operational status.',
-  },
-  clients: {
-    title: 'Clients',
-    description: 'Review customer records, license status, rental history, and account category.',
-  },
-  inspections: {
-    title: 'Inspections',
-    description: 'Prepare the pre-rental vehicle inspection workflow and damage/fuel validation records.',
-  },
-  rentals: {
-    title: 'Rentals & Returns',
-    description: 'Track rental checkout, active contracts, return processing, and vehicle recovery.',
-  },
-  reports: {
-    title: 'Reports & Queries',
-    description: 'Query rentals by customer, date, vehicle, status, and export rental reports between dates.',
-  },
-  settings: {
-    title: 'Admin Settings',
-    description: 'Configure administrative preferences and system-level options for the RentCar portal.',
-  },
-  support: {
-    title: 'Admin Support',
-    description: 'Centralize support resources for fleet administrators and operational escalations.',
-  },
-}
+import { getCurrentCustomer, getCurrentStaff } from '../services/api'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -86,6 +36,24 @@ const router = createRouter({
       alias: '/Payments',
       name: 'user-payments',
       component: () => import('../views/client/UserPaymentsView.vue'),
+    },
+    {
+      path: '/services',
+      alias: '/Services',
+      name: 'user-services',
+      component: () => import('../views/client/UserServicesView.vue'),
+    },
+    {
+      path: '/location',
+      alias: '/Location',
+      name: 'user-location',
+      component: () => import('../views/client/UserLocationView.vue'),
+    },
+    {
+      path: '/contact',
+      alias: '/Contact',
+      name: 'user-contact',
+      component: () => import('../views/client/UserContactView.vue'),
     },
     {
       path: '/settings',
@@ -129,8 +97,7 @@ const router = createRouter({
     {
       path: '/admin/dashboard',
       name: 'admin-dashboard',
-      component: () => import('../views/admin/AdminPlaceholderView.vue'),
-      props: { activeSection: 'dashboard', ...adminPlaceholders.dashboard },
+      component: () => import('../views/admin/AdminDashboardView.vue'),
     },
     {
       path: '/admin/vehicle-types',
@@ -179,23 +146,59 @@ const router = createRouter({
     },
     {
       path: '/admin/reports',
-      name: 'admin-reports',
-      component: () => import('../views/admin/AdminPlaceholderView.vue'),
-      props: { activeSection: 'reports', ...adminPlaceholders.reports },
+      redirect: '/admin/dashboard',
     },
     {
       path: '/admin/settings',
-      name: 'admin-settings',
-      component: () => import('../views/admin/AdminPlaceholderView.vue'),
-      props: { activeSection: 'settings', ...adminPlaceholders.settings },
+      redirect: '/admin/dashboard',
     },
     {
       path: '/admin/support',
-      name: 'admin-support',
-      component: () => import('../views/admin/AdminPlaceholderView.vue'),
-      props: { activeSection: 'support', ...adminPlaceholders.support },
+      redirect: '/admin/dashboard',
     },
   ],
+})
+
+router.beforeEach(async (to) => {
+  const isAdminRoute = to.path.startsWith('/admin')
+  const isAdminLogin = to.name === 'admin-login'
+  const clientProtectedRoutes = new Set([
+    'user-dashboard',
+    'user-payments',
+    'user-settings',
+    'user-support',
+  ])
+
+  if (!isAdminRoute || isAdminLogin) {
+    if (!clientProtectedRoutes.has(String(to.name))) {
+      return true
+    }
+
+    try {
+      await getCurrentCustomer()
+      return true
+    } catch {
+      return {
+        name: 'client-login',
+        query: { redirect: to.fullPath },
+      }
+    }
+  }
+
+  try {
+    const user = await getCurrentStaff()
+
+    if (to.name === 'admin-employees' && user.role !== 'Admin') {
+      return { name: 'admin-dashboard' }
+    }
+
+    return true
+  } catch {
+    return {
+      name: 'admin-login',
+      query: { redirect: to.fullPath },
+    }
+  }
 })
 
 export default router

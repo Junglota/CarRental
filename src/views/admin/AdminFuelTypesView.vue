@@ -1,48 +1,62 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import {
+  catalogCode,
+  createResource,
+  deleteResource,
+  listResource,
+  updateResource,
+  type BaseCatalog,
+} from '../../services/adminCrud'
 
-type FuelType = {
-  id: string
-  description: string
-  status: 'Active' | 'Inactive'
-}
+type FuelType = BaseCatalog
 
-const fuelTypes: FuelType[] = [
-  { id: 'F-001', description: 'Gasolina Premium', status: 'Active' },
-  { id: 'F-002', description: 'Gasoil', status: 'Active' },
-  { id: 'F-003', description: 'Gas Natural', status: 'Inactive' },
-  { id: 'F-004', description: 'Electrico', status: 'Active' },
-]
-
-const totals = [
-  { label: 'Total Combustibles', value: '4', icon: 'local_gas_station' },
-  { label: 'Activos', value: '3', icon: 'check_circle' },
-  { label: 'Inactivos', value: '1', icon: 'pause_circle' },
-]
+const resourcePath = '/api/fuel-types'
+const fuelTypes = ref<FuelType[]>([])
 
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const isLoading = ref(false)
+const errorMessage = ref('')
 const filters = reactive({
   description: '',
   status: '',
 })
 const form = reactive<FuelType>({
-  id: 'F-005',
-  description: 'Hibrido',
+  id: 0,
+  description: '',
   status: 'Active',
 })
 
+const totals = computed(() => [
+  { label: 'Total Combustibles', value: String(fuelTypes.value.length), icon: 'local_gas_station' },
+  { label: 'Activos', value: String(fuelTypes.value.filter((item) => item.status === 'Active').length), icon: 'check_circle' },
+  { label: 'Inactivos', value: String(fuelTypes.value.filter((item) => item.status === 'Inactive').length), icon: 'pause_circle' },
+])
+
+async function loadFuelTypes() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    fuelTypes.value = await listResource<FuelType>(resourcePath)
+  } catch {
+    errorMessage.value = 'No se pudieron cargar los combustibles.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
 function openCreateForm() {
   formMode.value = 'create'
-  form.id = 'F-005'
-  form.description = 'Hibrido'
+  form.id = 0
+  form.description = ''
   form.status = 'Active'
   isFormOpen.value = true
 }
 
-function openEditForm(fuelType: FuelType) {
+function openEditarForm(fuelType: FuelType) {
   formMode.value = 'edit'
   form.id = fuelType.id
   form.description = fuelType.description
@@ -55,7 +69,7 @@ function closeForm() {
 }
 
 const filteredFuelTypes = computed(() =>
-  fuelTypes.filter((fuelType) => {
+  fuelTypes.value.filter((fuelType) => {
     const descriptionMatches = fuelType.description.toLowerCase().includes(filters.description.toLowerCase().trim())
     const statusMatches = !filters.status || fuelType.status === filters.status
 
@@ -67,10 +81,29 @@ function clearFilters() {
   filters.description = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  if (formMode.value === 'create') {
+    delete (payload as Partial<FuelType>).id
+    await createResource(resourcePath, payload)
+  } else {
+    await updateResource(resourcePath, payload)
+  }
+  closeForm()
+  await loadFuelTypes()
+}
+
+async function removeFuelType(fuelType: FuelType) {
+  await deleteResource(resourcePath, fuelType.id)
+  await loadFuelTypes()
+}
+
+onMounted(loadFuelTypes)
 </script>
 
 <template>
-  <AdminShell active-section="fuel-types" search-placeholder="Search fuel types..." title="Fuel Types">
+  <AdminShell active-section="fuel-types" search-placeholder="Buscar combustibles..." title="Combustibles">
     <div class="fuel-types-page">
       <section class="catalog-hero">
         <div>
@@ -79,9 +112,11 @@ function clearFilters() {
         </div>
         <button type="button" @click="openCreateForm">
           <span class="material-symbols-outlined">add</span>
-          Add New Fuel Type
+          Agregar combustible
         </button>
       </section>
+      <p v-if="errorMessage" class="catalog-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="catalog-message">Cargando combustibles...</p>
 
       <section class="summary-grid">
         <article v-for="total in totals" :key="total.label">
@@ -103,8 +138,8 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Active</option>
-            <option>Inactive</option>
+            <option value="Active">Activo</option>
+            <option value="Inactive">Inactivo</option>
           </select>
         </label>
 
@@ -127,17 +162,17 @@ function clearFilters() {
           </div>
 
           <div v-for="fuelType in filteredFuelTypes" :key="fuelType.id" class="catalog-row">
-            <strong>{{ fuelType.id }}</strong>
+            <strong>{{ catalogCode('F', fuelType.id) }}</strong>
             <span class="fuel-cell">
               <span class="material-symbols-outlined">local_gas_station</span>
               {{ fuelType.description }}
             </span>
-            <span class="status-pill" :class="{ inactive: fuelType.status === 'Inactive' }">{{ fuelType.status }}</span>
+            <span class="status-pill" :class="{ inactive: fuelType.status === 'Inactive' }">{{ fuelType.status === 'Active' ? 'Activo' : 'Inactivo' }}</span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(fuelType)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(fuelType)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="Delete">
+              <button type="button" aria-label="Eliminar" @click="removeFuelType(fuelType)">
                 <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
@@ -147,8 +182,8 @@ function clearFilters() {
         <footer class="catalog-footer">
           <span>Mostrando {{ filteredFuelTypes.length }} de {{ fuelTypes.length }} tipos de combustible</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -158,14 +193,14 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nuevo Tipo de Combustible' : 'Editar Tipo de Combustible' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label>
               <span>Identificador</span>
-              <input v-model="form.id" type="text" />
+              <input :value="form.id ? catalogCode('F', form.id) : 'Nuevo'" disabled type="text" />
             </label>
 
             <label>
@@ -176,8 +211,8 @@ function clearFilters() {
             <label>
               <span>Estado</span>
               <select v-model="form.status">
-                <option>Active</option>
-                <option>Inactive</option>
+                <option value="Active">Activo</option>
+                <option value="Inactive">Inactivo</option>
               </select>
             </label>
 
@@ -187,8 +222,8 @@ function clearFilters() {
             </div>
 
             <footer>
-              <button type="button" @click="closeForm">Cancelar</button>
-              <button type="button" @click="closeForm">Guardar</button>
+              <button type="button" @click="closeForm">Cancelarar</button>
+              <button type="button" @click="saveForm">Guardar</button>
             </footer>
           </aside>
         </div>
@@ -288,6 +323,16 @@ function clearFilters() {
 .summary-grid strong {
   font-size: 1.85rem;
   line-height: 1;
+}
+
+.catalog-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .catalog-card {
@@ -496,3 +541,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

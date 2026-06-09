@@ -1,44 +1,24 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import { createResource, deleteResource, listResource, updateResource, type RecordStatus } from '../../services/adminCrud'
 
-const metrics = [
-  { label: 'Total Staff', value: '42', detail: '+4 this month', icon: 'group' },
-  { label: 'Active Shifts', value: '18', detail: 'Morning Shift', icon: 'schedule' },
-  { label: 'Avg Commission', value: '7.8%', detail: 'Optimized', icon: 'percent' },
-  { label: 'Reliability Rate', value: '96%', detail: 'High', icon: 'verified' },
-]
+type Empleado = {
+  id: number
+  name: string
+  identificationNumber: string
+  position: string
+  shift: 'Morning' | 'Evening' | 'Night'
+  commissionPercent: number
+  status: RecordStatus
+}
 
-const employees = [
-  {
-    name: 'Marco Velasquez',
-    role: 'Senior Fleet Agent',
-    id: '001-1846729-5',
-    shift: 'Morning (6A-2P)',
-    commission: '8.5%',
-    status: 'Active',
-    score: '98%',
-  },
-  {
-    name: 'Lucia Mendez',
-    role: 'Dispatch Coordinator',
-    id: '402-2204718-1',
-    shift: 'Evening (2P-10P)',
-    commission: '7.0%',
-    status: 'Active',
-    score: '94%',
-  },
-  {
-    name: 'Daniel Castillo',
-    role: 'Logistics Junior',
-    id: '031-7621880-2',
-    shift: 'Night (10P-6A)',
-    commission: '5.5%',
-    status: 'On Leave',
-    score: '87%',
-  },
-]
+const employees = ref<Empleado[]>([])
+const isFormOpen = ref(false)
+const isLoading = ref(false)
+const errorMessage = ref('')
+const formMode = ref<'create' | 'edit'>('create')
 
 const filters = reactive({
   search: '',
@@ -46,17 +26,39 @@ const filters = reactive({
   status: '',
 })
 
-const shifts = Array.from(new Set(employees.map((employee) => employee.shift)))
-const statuses = Array.from(new Set(employees.map((employee) => employee.status)))
+const form = reactive<Empleado>({
+  id: 0,
+  name: '',
+  identificationNumber: '',
+  position: '',
+  shift: 'Morning',
+  commissionPercent: 0,
+  status: 'Active',
+})
 
-const filteredEmployees = computed(() =>
-  employees.filter((employee) => {
+const metrics = computed(() => [
+  { label: 'Total empleados', value: String(employees.value.length), icon: 'group' },
+  { label: 'Activos', value: String(employees.value.filter((item) => item.status === 'Active').length), icon: 'verified' },
+  { label: 'Tandas', value: String(new Set(employees.value.map((item) => item.shift)).size), icon: 'schedule' },
+  { label: 'Comision Prom.', value: `${averageCommission.value}%`, icon: 'percent' },
+])
+
+const averageCommission = computed(() => {
+  if (!employees.value.length) return '0.0'
+  return (employees.value.reduce((sum, item) => sum + item.commissionPercent, 0) / employees.value.length).toFixed(1)
+})
+
+const shifts = computed(() => Array.from(new Set(employees.value.map((employee) => employee.shift))))
+const statuses = computed(() => Array.from(new Set(employees.value.map((employee) => employee.status))))
+
+const filteredEmpleados = computed(() =>
+  employees.value.filter((employee) => {
     const search = filters.search.toLowerCase().trim()
     const searchMatches =
       !search ||
       employee.name.toLowerCase().includes(search) ||
-      employee.id.toLowerCase().includes(search) ||
-      employee.role.toLowerCase().includes(search)
+      employee.identificationNumber.toLowerCase().includes(search) ||
+      employee.position.toLowerCase().includes(search)
     const shiftMatches = !filters.shift || employee.shift === filters.shift
     const statusMatches = !filters.status || employee.status === filters.status
 
@@ -64,24 +66,80 @@ const filteredEmployees = computed(() =>
   }),
 )
 
+async function loadEmpleados() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    employees.value = await listResource<Empleado>('/api/employees')
+  } catch {
+    errorMessage.value = 'No se pudieron cargar los empleados.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
+function openCreateForm() {
+  formMode.value = 'create'
+  Object.assign(form, {
+    id: 0,
+    name: '',
+    identificationNumber: '',
+    position: '',
+    shift: 'Morning',
+    commissionPercent: 0,
+    status: 'Active',
+  })
+  isFormOpen.value = true
+}
+
+function openEditarForm(employee: Empleado) {
+  formMode.value = 'edit'
+  Object.assign(form, employee)
+  isFormOpen.value = true
+}
+
+function closeForm() {
+  isFormOpen.value = false
+}
+
 function clearFilters() {
   filters.search = ''
   filters.shift = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  if (formMode.value === 'create') {
+    delete (payload as Partial<Empleado>).id
+    await createResource('/api/employees', payload)
+  } else {
+    await updateResource('/api/employees', payload)
+  }
+  closeForm()
+  await loadEmpleados()
+}
+
+async function removeEmpleado(employee: Empleado) {
+  await deleteResource('/api/employees', employee.id)
+  closeForm()
+  await loadEmpleados()
+}
+
+onMounted(loadEmpleados)
 </script>
 
 <template>
-  <AdminShell active-section="employees" search-placeholder="Search employees..." title="Employees">
+  <AdminShell active-section="employees" search-placeholder="Buscar empleados..." title="Empleados">
     <div class="employees-page">
       <section class="employees-hero">
         <div>
-          <p>Personnel Logistics</p>
-          <h1>Manage your operational team, shifts, and commission structures.</h1>
+          <p>Gestion de Empleados</p>
+          <h1>Administra el equipo operativo de rentas.</h1>
         </div>
-        <button type="button">
+        <button type="button" @click="openCreateForm">
           <span class="material-symbols-outlined">add</span>
-          Add New Employee
+          Agregar empleado
         </button>
       </section>
 
@@ -91,7 +149,6 @@ function clearFilters() {
           <div>
             <p>{{ metric.label }}</p>
             <strong>{{ metric.value }}</strong>
-            <small>{{ metric.detail }}</small>
           </div>
         </article>
       </section>
@@ -101,7 +158,6 @@ function clearFilters() {
           <span>Empleado / Cedula</span>
           <input v-model="filters.search" type="search" placeholder="Buscar empleado..." />
         </label>
-
         <label>
           <span>Tanda Laboral</span>
           <select v-model="filters.shift">
@@ -109,7 +165,6 @@ function clearFilters() {
             <option v-for="shift in shifts" :key="shift">{{ shift }}</option>
           </select>
         </label>
-
         <label>
           <span>Estado</span>
           <select v-model="filters.status">
@@ -117,7 +172,6 @@ function clearFilters() {
             <option v-for="status in statuses" :key="status">{{ status }}</option>
           </select>
         </label>
-
         <template #actions>
           <button class="filter-primary" type="button">
             <span class="material-symbols-outlined">filter_list</span>
@@ -127,94 +181,64 @@ function clearFilters() {
         </template>
       </AdminFilterPanel>
 
-      <div class="employees-layout">
-        <section class="directory-card">
-          <header>
-            <h2>Employee Directory</h2>
-            <div>
-              <button type="button">
-                <span class="material-symbols-outlined">download</span>
-                Export
-              </button>
-            </div>
-          </header>
+      <p v-if="errorMessage" class="employees-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="employees-message">Cargando empleados...</p>
 
-          <div class="employee-table">
-            <div class="employee-row employee-head">
-              <span>Employee</span>
-              <span>Cedula / ID</span>
-              <span>Shift</span>
-              <span>Comm %</span>
-              <span>Status</span>
-              <span></span>
-            </div>
+      <section class="directory-card">
+        <header>
+          <h2>Empleado Directory</h2>
+        </header>
+        <div class="employee-table">
+          <div class="employee-row employee-head">
+            <span>Empleado</span>
+            <span>Cedula / ID</span>
+            <span>Shift</span>
+            <span>Comm %</span>
+            <span>Estado</span>
+            <span></span>
+          </div>
 
-            <div v-for="employee in filteredEmployees" :key="employee.id" class="employee-row">
-              <span class="employee-cell">
-                <i>{{ employee.name.slice(0, 1) }}</i>
-                <span>
-                  <strong>{{ employee.name }}</strong>
-                  <small>{{ employee.role }}</small>
-                </span>
+          <div v-for="employee in filteredEmpleados" :key="employee.id" class="employee-row">
+            <span class="employee-cell">
+              <i>{{ employee.name.slice(0, 1) }}</i>
+              <span>
+                <strong>{{ employee.name }}</strong>
+                <small>{{ employee.position }}</small>
               </span>
-              <span>{{ employee.id }}</span>
-              <span>{{ employee.shift }}</span>
-              <strong>{{ employee.commission }}</strong>
-              <span class="status-pill" :class="{ leave: employee.status !== 'Active' }">{{ employee.status }}</span>
-              <button type="button">
-                <span class="material-symbols-outlined">more_vert</span>
+            </span>
+            <span>{{ employee.identificationNumber }}</span>
+            <span>{{ employee.shift }}</span>
+            <strong>{{ employee.commissionPercent }}%</strong>
+            <span class="status-pill" :class="{ leave: employee.status !== 'Active' }">{{ employee.status === 'Active' ? 'Activo' : 'Inactivo' }}</span>
+            <button type="button" @click="openEditarForm(employee)">
+              <span class="material-symbols-outlined">edit</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <Teleport to="body">
+        <div v-if="isFormOpen" class="drawer-overlay" @click.self="closeForm">
+          <aside class="form-card" aria-modal="true" role="dialog">
+            <header>
+              <h2>{{ formMode === 'create' ? 'Nuevo Empleado' : 'Editar Empleado' }}</h2>
+              <button type="button" aria-label="Cerrar" @click="closeForm">
+                <span class="material-symbols-outlined">close</span>
               </button>
-            </div>
-          </div>
-        </section>
-
-        <aside class="employee-detail">
-          <div class="detail-badge">
-            <span class="material-symbols-outlined">verified</span>
-          </div>
-          <h2>Marco Velasquez</h2>
-          <p>Senior Fleet Agent • Hired Jun 2021</p>
-
-          <div class="score-card">
-            <span>Efficiency</span>
-            <strong>98%</strong>
-            <small>Target exceeded this month</small>
-          </div>
-
-          <section>
-            <h3>Performance Badges</h3>
-            <div class="badge-list">
-              <span><i class="material-symbols-outlined">military_tech</i>Top Seller</span>
-              <span><i class="material-symbols-outlined">schedule</i>On Time</span>
-              <span><i class="material-symbols-outlined">trending_up</i>Growth</span>
-            </div>
-          </section>
-
-          <dl>
-            <div>
-              <dt>Total Sales</dt>
-              <dd>$42,800</dd>
-            </div>
-            <div>
-              <dt>Contract Type</dt>
-              <dd>Indefinite</dd>
-            </div>
-          </dl>
-
-          <button class="detail-link" type="button">
-            View Full Performance File
-            <span class="material-symbols-outlined">open_in_new</span>
-          </button>
-
-          <section class="activity-card">
-            <h3>Live Activity</h3>
-            <p><span class="material-symbols-outlined">check</span> Completed Rental #RT-9012</p>
-            <small>14 minutes ago</small>
-            <p><span class="material-symbols-outlined">login</span> Clocked-in for Morning Shift</p>
-            <small>06:02 AM</small>
-          </section>
-        </aside>
-      </div>
+            </header>
+            <label><span>Nombre</span><input v-model="form.name" type="text" /></label>
+            <label><span>Cedula</span><input v-model="form.identificationNumber" type="text" /></label>
+            <label><span>Puesto</span><input v-model="form.position" type="text" /></label>
+            <label><span>Tanda</span><select v-model="form.shift"><option>Morning</option><option>Evening</option><option>Night</option></select></label>
+            <label><span>Comision %</span><input v-model.number="form.commissionPercent" min="0" type="number" /></label>
+            <label><span>Estado</span><select v-model="form.status"><option value="Active">Activo</option><option value="Inactive">Inactivo</option></select></label>
+            <footer>
+              <button type="button" @click="form.id ? removeEmpleado(form) : closeForm()">Eliminar</button>
+              <button type="button" @click="saveForm">Guardar</button>
+            </footer>
+          </aside>
+        </div>
+      </Teleport>
     </div>
   </AdminShell>
 </template>
@@ -251,7 +275,7 @@ function clearFilters() {
 
 .employees-hero button,
 .directory-card button,
-.detail-link {
+.form-card button {
   align-items: center;
   border: 0;
   border-radius: 8px;
@@ -277,7 +301,7 @@ function clearFilters() {
 
 .metric-grid article,
 .directory-card,
-.employee-detail {
+.form-card {
   background: #151821;
   border: 1px solid #2b3240;
   border-radius: 10px;
@@ -287,7 +311,7 @@ function clearFilters() {
   align-items: center;
   display: flex;
   gap: 14px;
-  min-height: 118px;
+  min-height: 104px;
   padding: 20px;
 }
 
@@ -303,16 +327,11 @@ function clearFilters() {
 }
 
 .metric-grid p,
-.metric-grid small,
-.employee-cell small,
-.employee-detail p,
-.employee-detail dt,
-.activity-card small {
+.employee-cell small {
   color: #8f9aad;
 }
 
-.metric-grid p,
-.metric-grid small {
+.metric-grid p {
   margin: 0;
 }
 
@@ -322,10 +341,14 @@ function clearFilters() {
   line-height: 1.1;
 }
 
-.employees-layout {
-  display: grid;
-  gap: 22px;
-  grid-template-columns: minmax(0, 1fr) 360px;
+.employees-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .directory-card {
@@ -333,29 +356,12 @@ function clearFilters() {
 }
 
 .directory-card > header {
-  align-items: center;
   border-bottom: 1px solid #2b3240;
-  display: flex;
-  justify-content: space-between;
   padding: 20px;
 }
 
-.directory-card h2,
-.employee-detail h2,
-.employee-detail h3 {
+.directory-card h2 {
   margin: 0;
-}
-
-.directory-card header div {
-  display: flex;
-  gap: 10px;
-}
-
-.directory-card button {
-  background: #202633;
-  color: #dfe5ef;
-  min-height: 36px;
-  padding: 0 12px;
 }
 
 .employee-table {
@@ -420,109 +426,85 @@ function clearFilters() {
   color: #fbbf24;
 }
 
-.employee-detail {
-  padding: 24px;
+.directory-card button,
+.form-card header button {
+  background: #202633;
+  color: #dfe5ef;
+  height: 36px;
+  width: 36px;
 }
 
-.detail-badge {
-  align-items: center;
-  background: #f1b94b;
-  border-radius: 14px;
-  color: #15110a;
+.drawer-overlay {
+  background: rgba(5, 8, 13, 0.72);
   display: flex;
-  height: 56px;
-  justify-content: center;
-  margin-bottom: 18px;
-  width: 56px;
+  inset: 0;
+  justify-content: flex-end;
+  position: fixed;
+  z-index: 50;
 }
 
-.score-card {
-  background: #0f1117;
-  border: 1px solid #2b3240;
-  border-radius: 10px;
+.form-card {
+  border-radius: 0;
+  box-shadow: -28px 0 70px rgba(0, 0, 0, 0.38);
   display: grid;
-  gap: 4px;
-  margin: 22px 0;
-  padding: 18px;
+  gap: 18px;
+  max-width: min(460px, 100vw);
+  overflow-y: auto;
+  padding: 28px;
+  width: 460px;
 }
 
-.score-card strong {
-  color: #f1b94b;
-  font-size: 2.6rem;
-  line-height: 1;
-}
-
-.badge-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.badge-list span {
+.form-card header {
   align-items: center;
-  background: rgba(241, 185, 75, 0.1);
-  border-radius: 999px;
-  color: #ffe2a3;
-  display: inline-flex;
-  font-size: 0.82rem;
-  font-weight: 850;
-  gap: 6px;
-  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
 }
 
-.badge-list i {
-  font-size: 1rem;
-}
-
-dl {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: 1fr 1fr;
-  margin: 22px 0;
-}
-
-dt,
-dd {
+.form-card h2 {
   margin: 0;
 }
 
-dd {
-  color: #f4f6fb;
-  font-weight: 900;
+.form-card label {
+  display: grid;
+  gap: 8px;
 }
 
-.detail-link {
+.form-card label > span {
+  color: #f1b94b;
+  font-size: 0.74rem;
+  font-weight: 950;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.form-card input,
+.form-card select {
+  background: #0f1117;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #f4f6fb;
+  min-height: 44px;
+  outline: 0;
+  padding: 0 12px;
+}
+
+.form-card footer {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.form-card footer button:first-child {
   background: transparent;
   border: 1px solid #2b3240;
-  color: #f1b94b;
-  min-height: 44px;
-  width: 100%;
-}
-
-.activity-card {
-  border-top: 1px solid #2b3240;
-  margin-top: 24px;
-  padding-top: 20px;
-}
-
-.activity-card p {
-  align-items: center;
   color: #dfe5ef;
-  display: flex;
-  gap: 8px;
-  margin-bottom: 4px;
+  min-height: 40px;
 }
 
-@media (max-width: 1120px) {
-  .metric-grid,
-  .employees-layout {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .employee-detail {
-    grid-column: 1 / -1;
-  }
+.form-card footer button:last-child {
+  background: #f1b94b;
+  color: #15110a;
+  min-height: 40px;
 }
 
 @media (max-width: 760px) {
@@ -535,8 +517,7 @@ dd {
     flex-direction: column;
   }
 
-  .metric-grid,
-  .employees-layout {
+  .metric-grid {
     grid-template-columns: 1fr;
   }
 
@@ -545,3 +526,9 @@ dd {
   }
 }
 </style>
+
+
+
+
+
+

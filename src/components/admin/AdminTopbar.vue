@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { apiFetch, getCurrentStaff, type AuthUser } from '../../services/api'
+
 withDefaults(
   defineProps<{
     eyebrow?: string
@@ -8,9 +12,40 @@ withDefaults(
   {
     eyebrow: 'Admin',
     title: '',
-    searchPlaceholder: 'Search fleet records...',
+    searchPlaceholder: 'Buscar registros de flota...',
   },
 )
+
+const router = useRouter()
+const user = ref<AuthUser | null>(null)
+const isMenuOpen = ref(false)
+
+const initials = computed(() => {
+  const name = user.value?.fullName?.trim()
+
+  if (!name) return 'AD'
+
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('')
+})
+
+async function loadUser() {
+  try {
+    user.value = await getCurrentStaff()
+  } catch {
+    user.value = null
+  }
+}
+
+async function logout() {
+  await apiFetch<void>('/api/auth/logout', { method: 'POST', skipJson: true })
+  await router.push('/admin/login')
+}
+
+onMounted(loadUser)
 </script>
 
 <template>
@@ -21,11 +56,6 @@ withDefaults(
       <strong>{{ title }}</strong>
     </div>
 
-    <label class="admin-search">
-      <span class="material-symbols-outlined">search</span>
-      <input type="search" :placeholder="searchPlaceholder" />
-    </label>
-
     <div class="admin-userbar">
       <button type="button" aria-label="Notifications">
         <span class="material-symbols-outlined">notifications</span>
@@ -33,11 +63,23 @@ withDefaults(
       <button type="button" aria-label="Help">
         <span class="material-symbols-outlined">help_outline</span>
       </button>
-      <div>
-        <strong>Alex Rivera</strong>
-        <span>Fleet Admin</span>
+      <div class="admin-profile">
+        <button class="profile-trigger" type="button" @click="isMenuOpen = !isMenuOpen">
+          <span>
+            <strong>{{ user?.fullName ?? 'RentCar Admin' }}</strong>
+            <small>{{ user?.email ?? 'Administrador' }}</small>
+          </span>
+          <i>{{ initials }}</i>
+          <span class="material-symbols-outlined">expand_more</span>
+        </button>
+
+        <div v-if="isMenuOpen" class="profile-menu">
+          <button type="button" @click="logout">
+            <span class="material-symbols-outlined">logout</span>
+            Cerrar sesion
+          </button>
+        </div>
       </div>
-      <i>AR</i>
     </div>
   </header>
 </template>
@@ -49,7 +91,7 @@ withDefaults(
   border-bottom: 1px solid #2b3240;
   display: grid;
   gap: 18px;
-  grid-template-columns: minmax(180px, 1fr) minmax(260px, 440px) auto;
+  grid-template-columns: minmax(180px, 1fr) auto;
   min-height: 76px;
   padding: 0 28px;
 }
@@ -65,27 +107,6 @@ withDefaults(
 
 .admin-crumb strong {
   color: #f4f6fb;
-}
-
-.admin-search {
-  align-items: center;
-  background: #0f1117;
-  border: 1px solid #2b3240;
-  border-radius: 8px;
-  color: #7f8a9e;
-  display: flex;
-  gap: 12px;
-  min-height: 42px;
-  padding: 0 14px;
-}
-
-.admin-search input {
-  background: transparent;
-  border: 0;
-  color: #f4f6fb;
-  flex: 1;
-  min-width: 0;
-  outline: 0;
 }
 
 .admin-userbar {
@@ -105,17 +126,34 @@ withDefaults(
   width: 36px;
 }
 
-.admin-userbar div {
+.admin-profile {
+  position: relative;
+}
+
+.profile-trigger {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: #f4f6fb;
+  display: flex;
+  gap: 10px;
+  height: auto;
+  min-height: 44px;
+  padding: 0;
+  width: auto;
+}
+
+.profile-trigger > span:first-child {
   display: grid;
   justify-items: end;
 }
 
-.admin-userbar strong {
+.profile-trigger strong {
   color: #f4f6fb;
   font-size: 0.88rem;
 }
 
-.admin-userbar span {
+.profile-trigger small {
   color: #f1b94b;
   font-size: 0.72rem;
   font-weight: 900;
@@ -123,7 +161,7 @@ withDefaults(
   text-transform: uppercase;
 }
 
-.admin-userbar i {
+.profile-trigger i {
   align-items: center;
   background: #242a36;
   border: 1px solid #3b4352;
@@ -137,6 +175,43 @@ withDefaults(
   width: 40px;
 }
 
+.profile-trigger > .material-symbols-outlined {
+  color: #8f9aad;
+  font-size: 1.2rem;
+}
+
+.profile-menu {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
+  min-width: 190px;
+  padding: 8px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 20;
+}
+
+.profile-menu button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #f4f6fb;
+  display: flex;
+  font-weight: 850;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  width: 100%;
+}
+
+.profile-menu button:hover {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+}
+
 @media (max-width: 960px) {
   .admin-topbar {
     grid-template-columns: 1fr;
@@ -148,3 +223,7 @@ withDefaults(
   }
 }
 </style>
+
+
+
+

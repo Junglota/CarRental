@@ -13,10 +13,10 @@ const navItems: Array<{
   icon: string
   to: string
 }> = [
-  { section: 'dashboard', label: 'Dashboard', icon: 'dashboard', to: '/Dashboard' },
-  { section: 'payments', label: 'Payments', icon: 'payments', to: '/Payments' },
-  { section: 'support', label: 'Support', icon: 'support_agent', to: '/Support' },
-  { section: 'settings', label: 'Settings', icon: 'settings', to: '/Settings' },
+  { section: 'dashboard', label: 'Panel', icon: 'dashboard', to: '/Dashboard' },
+  { section: 'payments', label: 'Pagos', icon: 'payments', to: '/Payments' },
+  { section: 'support', label: 'Soporte', icon: 'support_agent', to: '/Support' },
+  { section: 'settings', label: 'Ajustes', icon: 'settings', to: '/Settings' },
 ]
 </script>
 
@@ -25,11 +25,11 @@ const navItems: Array<{
     <RouterLink class="user-sidebar-logo" to="/">LUXE DRIVE</RouterLink>
 
     <div class="user-sidebar-member">
-      <span>Welcome back</span>
-      <strong>Premium Member</strong>
+      <span>Bienvenido de nuevo</span>
+      <strong>Cliente Premium</strong>
     </div>
 
-    <nav class="user-sidebar-nav" aria-label="User portal">
+    <nav class="user-sidebar-nav" aria-label="Portal de cliente">
       <RouterLink
         v-for="item in navItems"
         :key="item.section"
@@ -42,7 +42,7 @@ const navItems: Array<{
       </RouterLink>
     </nav>
 
-    <RouterLink class="user-sidebar-ride-button" to="/vehicles">Book New Ride</RouterLink>
+    <RouterLink class="user-sidebar-ride-button" to="/vehicles">Nueva reserva</RouterLink>
   </aside>
 </template>
 
@@ -156,3 +156,5 @@ const navItems: Array<{
   }
 }
 </style>
+
+

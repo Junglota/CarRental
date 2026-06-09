@@ -1,120 +1,194 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import { createResource, deleteResource, listResource, updateResource } from '../../services/adminCrud'
 
-type RentalStatus = 'Reserved' | 'Active' | 'Returned' | 'Cancelled'
-type ApprovalStatus = 'No aplica' | 'Pendiente' | 'Aprobada' | 'Rechazada'
-type RentalOrigin = 'Administracion' | 'App Web'
+type RentalEstado = 'Reserved' | 'Active' | 'Returned' | 'Cancelled'
+type ApprovalEstado = 'NoAplica' | 'Pendiente' | 'Aprobada' | 'Rechazada'
+type RentalOrigin = 'Administracion' | 'AppWeb'
+type PaymentEstado = 'Pending' | 'Paid' | 'Failed' | 'Refunded'
+type VisualRentalEstado = RentalEstado | 'PaymentPending'
+
+type Empleado = { id: number; name: string }
+type Client = { id: number; name: string; identificationNumber: string }
+type Vehicle = { id: number; description: string; dailyRate: number; brand?: { description: string }; vehicleModel?: { description: string } }
+type Payment = { id: number; amount: number; status: PaymentEstado }
 
 type Rental = {
-  id: string
-  employee: string
-  vehicle: string
-  client: string
+  id: number
+  rentalNumber: string
+  employeeId: number
+  vehicleId: number
+  clientId: number
   rentDate: string
   returnDate: string
-  dailyAmount: string
+  dailyAmount: number
   days: number
   comment: string
-  status: RentalStatus
+  status: RentalEstado
   origin: RentalOrigin
-  approval: ApprovalStatus
+  approval: ApprovalEstado
+  payments?: Payment[]
+  employee?: Empleado
+  vehicle?: Vehicle
+  client?: Client
 }
 
-const rentals: Rental[] = [
-  {
-    id: 'RN-88021',
-    employee: 'Juan Perez',
-    vehicle: 'BMW X5 2024',
-    client: 'Marcos Valenzuela',
-    rentDate: '2023-10-12',
-    returnDate: '2023-10-19',
-    dailyAmount: '$120.00',
-    days: 7,
-    comment: 'Entrega en sucursal principal.',
-    status: 'Active',
-    origin: 'Administracion',
-    approval: 'No aplica',
-  },
-  {
-    id: 'RN-88022',
-    employee: 'Sofia Gomez',
-    vehicle: 'Tesla Model Y',
-    client: 'Elena Rodriguez',
-    rentDate: '2023-10-15',
-    returnDate: '2023-10-20',
-    dailyAmount: '$150.00',
-    days: 5,
-    comment: 'Solicitud realizada desde portal web.',
-    status: 'Reserved',
-    origin: 'App Web',
-    approval: 'Pendiente',
-  },
-  {
-    id: 'RN-87910',
-    employee: 'Roberto Diaz',
-    vehicle: 'Toyota Land Cruiser',
-    client: 'Carlos Mendez',
-    rentDate: '2023-10-05',
-    returnDate: '2023-10-10',
-    dailyAmount: '$180.00',
-    days: 5,
-    comment: 'Cliente corporativo.',
-    status: 'Returned',
-    origin: 'App Web',
-    approval: 'Aprobada',
-  },
-]
-
-const totals = [
-  { label: 'Total Rentas', value: '3', icon: 'receipt_long' },
-  { label: 'Activas', value: '1', icon: 'key' },
-  { label: 'Pendientes Web', value: '1', icon: 'approval' },
-  { label: 'Devueltas', value: '1', icon: 'assignment_return' },
-]
-
-const employees = ['Juan Perez', 'Sofia Gomez', 'Roberto Diaz']
-const vehicles = ['BMW X5 2024', 'Tesla Model Y', 'Toyota Land Cruiser', 'Audi A6 2023']
-const clients = ['Marcos Valenzuela', 'Elena Rodriguez', 'Carlos Mendez', 'Sofia Lopez']
-
+const rentals = ref<Rental[]>([])
+const employees = ref<Empleado[]>([])
+const vehicles = ref<Vehicle[]>([])
+const clients = ref<Client[]>([])
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const message = ref('')
+
 const filters = reactive({
   client: '',
   dateFrom: '',
   dateTo: '',
-  vehicle: '',
+  vehicleId: '',
   status: '',
 })
+
 const form = reactive<Rental>({
-  id: 'RN-88023',
-  employee: 'Juan Perez',
-  vehicle: 'BMW X5 2024',
-  client: 'Marcos Valenzuela',
-  rentDate: '2023-10-21',
-  returnDate: '2023-10-24',
-  dailyAmount: '$120.00',
-  days: 3,
-  comment: 'Notas adicionales sobre la renta.',
+  id: 0,
+  rentalNumber: '',
+  employeeId: 0,
+  vehicleId: 0,
+  clientId: 0,
+  rentDate: new Date().toISOString().slice(0, 10),
+  returnDate: new Date().toISOString().slice(0, 10),
+  dailyAmount: 0,
+  days: 1,
+  comment: '',
   status: 'Reserved',
-  origin: 'App Web',
-  approval: 'Pendiente',
+  origin: 'Administracion',
+  approval: 'NoAplica',
 })
 
+const totals = computed(() => [
+  { label: 'Total Rentas', value: String(rentals.value.length), icon: 'receipt_long' },
+  { label: 'Activas', value: String(rentals.value.filter((item) => item.status === 'Active').length), icon: 'key' },
+  { label: 'Pendientes Web', value: String(rentals.value.filter((item) => item.origin === 'AppWeb' && item.approval === 'Pendiente').length), icon: 'approval' },
+  { label: 'Devueltas', value: String(rentals.value.filter((item) => item.status === 'Returned').length), icon: 'assignment_return' },
+])
+
+const filteredRentals = computed(() =>
+  rentals.value.filter((rental) => {
+    const client = filters.client.toLowerCase().trim()
+    const rentDate = rental.rentDate.slice(0, 10)
+    const clientMatches =
+      !client ||
+      rental.client?.name.toLowerCase().includes(client) ||
+      rental.client?.identificationNumber.toLowerCase().includes(client) ||
+      rental.rentalNumber.toLowerCase().includes(client)
+
+    return (
+      clientMatches &&
+      (!filters.vehicleId || rental.vehicleId === Number(filters.vehicleId)) &&
+      (!filters.status || visualEstadoKey(rental) === filters.status) &&
+      (!filters.dateFrom || rentDate >= filters.dateFrom) &&
+      (!filters.dateTo || rentDate <= filters.dateTo)
+    )
+  }),
+)
+
+function isRentalPaid(rental: Rental) {
+  return rental.payments?.some((payment) => payment.status === 'Paid') ?? false
+}
+
+function visualEstadoKey(rental: Rental): VisualRentalEstado {
+  if (rental.status === 'Reserved' && rental.approval === 'Aprobada' && !isRentalPaid(rental)) {
+    return 'PaymentPending'
+  }
+
+  return rental.status
+}
+
+function visualEstadoLabel(rental: Rental) {
+  const status = visualEstadoKey(rental)
+  const labels: Record<VisualRentalEstado, string> = {
+    Reserved: 'Reservada',
+    Active: 'Activa',
+    Returned: 'Devuelta',
+    Cancelled: 'Cancelada',
+    PaymentPending: 'Pendiente de pago',
+  }
+
+  return labels[status]
+}
+
+function visualEstadoClass(rental: Rental) {
+  const status = visualEstadoKey(rental)
+
+  return {
+    returned: status === 'Returned',
+    reserved: status === 'Reserved',
+    cancelled: status === 'Cancelled',
+    paymentPending: status === 'PaymentPending',
+  }
+}
+
+function vehicleName(vehicle?: Vehicle) {
+  if (!vehicle) return 'Vehiculo no asignado'
+  const description = vehicle.description?.trim()
+  const brand = vehicle.brand?.description?.trim()
+  const model = vehicle.vehicleModel?.description?.trim()
+  const lowerDescription = description?.toLowerCase() ?? ''
+
+  if (description && ((brand && lowerDescription.includes(brand.toLowerCase())) || (model && lowerDescription.includes(model.toLowerCase())))) {
+    return description
+  }
+
+  return [brand, model, description].filter(Boolean).join(' ')
+}
+
+function dateOnly(value: string) {
+  return value.slice(0, 10)
+}
+
+function currency(value: number) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+}
+
+function originLabel(origin: RentalOrigin) {
+  return origin === 'AppWeb' ? 'App Web' : 'Administracion'
+}
+
+function approvalLabel(approval: ApprovalEstado) {
+  return approval === 'NoAplica' ? 'No aplica' : approval
+}
+
+async function loadData() {
+  const [rentalData, employeeData, vehicleData, clientData] = await Promise.all([
+    listResource<Rental>('/api/rentals'),
+    listResource<Empleado>('/api/employees'),
+    listResource<Vehicle>('/api/vehicles'),
+    listResource<Client>('/api/clients'),
+  ])
+
+  rentals.value = rentalData
+  employees.value = employeeData
+  vehicles.value = vehicleData
+  clients.value = clientData
+}
+
 function resetForm() {
-  form.id = 'RN-88023'
-  form.employee = 'Juan Perez'
-  form.vehicle = 'BMW X5 2024'
-  form.client = 'Marcos Valenzuela'
-  form.rentDate = '2023-10-21'
-  form.returnDate = '2023-10-24'
-  form.dailyAmount = '$120.00'
-  form.days = 3
-  form.comment = 'Notas adicionales sobre la renta.'
+  const firstVehicle = vehicles.value[0]
+  form.id = 0
+  form.rentalNumber = `RN-${Date.now().toString().slice(-5)}`
+  form.employeeId = employees.value[0]?.id ?? 0
+  form.vehicleId = firstVehicle?.id ?? 0
+  form.clientId = clients.value[0]?.id ?? 0
+  form.rentDate = new Date().toISOString().slice(0, 10)
+  form.returnDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  form.dailyAmount = firstVehicle?.dailyRate ?? 0
+  form.days = 1
+  form.comment = ''
   form.status = 'Reserved'
-  form.origin = 'App Web'
-  form.approval = 'Pendiente'
+  form.origin = 'Administracion'
+  form.approval = 'NoAplica'
 }
 
 function openCreateForm() {
@@ -125,7 +199,12 @@ function openCreateForm() {
 
 function openEditForm(rental: Rental) {
   formMode.value = 'edit'
-  Object.assign(form, rental)
+  Object.assign(form, {
+    ...rental,
+    rentDate: dateOnly(rental.rentDate),
+    returnDate: dateOnly(rental.returnDate),
+    comment: rental.comment ?? '',
+  })
   isFormOpen.value = true
 }
 
@@ -133,34 +212,87 @@ function closeForm() {
   isFormOpen.value = false
 }
 
-const filteredRentals = computed(() =>
-  rentals.filter((rental) => {
-    const client = filters.client.toLowerCase().trim()
-    const clientMatches = !client || rental.client.toLowerCase().includes(client)
-    const vehicleMatches = !filters.vehicle || rental.vehicle === filters.vehicle
-    const statusMatches = !filters.status || rental.status === filters.status
-    const fromMatches = !filters.dateFrom || rental.rentDate >= filters.dateFrom
-    const toMatches = !filters.dateTo || rental.rentDate <= filters.dateTo
+function updateAmountFromVehicle() {
+  const vehicle = vehicles.value.find((item) => item.id === Number(form.vehicleId))
+  if (vehicle) form.dailyAmount = vehicle.dailyRate
+}
 
-    return clientMatches && vehicleMatches && statusMatches && fromMatches && toMatches
-  }),
-)
+function payload() {
+  return {
+    id: form.id,
+    rentalNumber: form.rentalNumber,
+    employeeId: Number(form.employeeId),
+    vehicleId: Number(form.vehicleId),
+    clientId: Number(form.clientId),
+    rentDate: form.rentDate,
+    returnDate: form.returnDate,
+    dailyAmount: Number(form.dailyAmount),
+    days: Number(form.days),
+    comment: form.comment,
+    status: form.status,
+    origin: form.origin,
+    approval: form.approval,
+  }
+}
+
+async function saveForm() {
+  if (formMode.value === 'create') {
+    await createResource('/api/rentals', payload())
+    message.value = 'Renta creada correctamente.'
+  } else {
+    await updateResource('/api/rentals', payload())
+    message.value = 'Renta actualizada correctamente.'
+  }
+
+  await loadData()
+  closeForm()
+}
+
+async function approveRental() {
+  form.approval = 'Aprobada'
+  form.status = 'Reserved'
+  if (formMode.value === 'edit' && form.id) {
+    await createResource(`/api/rentals/${form.id}/approve`, {})
+    message.value = 'Renta aprobada correctamente.'
+    await loadData()
+    closeForm()
+  }
+}
+
+async function rejectRental() {
+  form.approval = 'Rechazada'
+  form.status = 'Cancelled'
+  if (formMode.value === 'edit' && form.id) {
+    await createResource(`/api/rentals/${form.id}/reject`, {})
+    message.value = 'Renta rechazada correctamente.'
+    await loadData()
+    closeForm()
+  }
+}
+
+async function removeRental(rental: Rental) {
+  await deleteResource('/api/rentals', rental.id)
+  message.value = 'Renta eliminada correctamente.'
+  await loadData()
+}
 
 function clearFilters() {
   filters.client = ''
   filters.dateFrom = ''
   filters.dateTo = ''
-  filters.vehicle = ''
+  filters.vehicleId = ''
   filters.status = ''
 }
 
 function exportRentalsPdf() {
   window.print()
 }
+
+onMounted(loadData)
 </script>
 
 <template>
-  <AdminShell active-section="rentals" search-placeholder="Buscar flota o contrato..." title="Rentals & Returns">
+  <AdminShell active-section="rentals" search-placeholder="Buscar flota o contrato..." title="Rentas y devoluciones">
     <div class="rentals-page">
       <section class="rentals-hero">
         <div>
@@ -172,6 +304,8 @@ function exportRentalsPdf() {
           Nueva Renta
         </button>
       </section>
+
+      <p v-if="message" class="rentals-message">{{ message }}</p>
 
       <section class="summary-grid">
         <article v-for="total in totals" :key="total.label">
@@ -186,7 +320,7 @@ function exportRentalsPdf() {
       <AdminFilterPanel>
         <label>
           <span>Cliente</span>
-          <input v-model="filters.client" type="search" placeholder="Buscar cliente..." />
+          <input v-model="filters.client" type="search" placeholder="Buscar cliente, documento o renta..." />
         </label>
 
         <label>
@@ -201,9 +335,9 @@ function exportRentalsPdf() {
 
         <label>
           <span>Vehiculo</span>
-          <select v-model="filters.vehicle">
+          <select v-model="filters.vehicleId">
             <option value="">Todos los vehiculos</option>
-            <option v-for="vehicle in vehicles" :key="vehicle">{{ vehicle }}</option>
+            <option v-for="vehicle in vehicles" :key="vehicle.id" :value="vehicle.id">{{ vehicleName(vehicle) }}</option>
           </select>
         </label>
 
@@ -211,10 +345,11 @@ function exportRentalsPdf() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Reserved</option>
-            <option>Active</option>
-            <option>Returned</option>
-            <option>Cancelled</option>
+            <option value="Reserved">Reservada</option>
+            <option value="PaymentPending">Pendiente de pago</option>
+            <option value="Active">Activa</option>
+            <option value="Returned">Devuelta</option>
+            <option value="Cancelled">Cancelada</option>
           </select>
         </label>
 
@@ -245,38 +380,38 @@ function exportRentalsPdf() {
           </div>
 
           <div v-for="rental in filteredRentals" :key="rental.id" class="rental-row">
-            <strong>{{ rental.id }}</strong>
+            <strong>{{ rental.rentalNumber }}</strong>
             <span>
-              {{ rental.client }}
-              <small>{{ rental.origin }}</small>
+              {{ rental.client?.name }}
+              <small>{{ originLabel(rental.origin) }}</small>
             </span>
-            <span>{{ rental.vehicle }}</span>
+            <span>{{ vehicleName(rental.vehicle) }}</span>
             <span>
-              {{ rental.rentDate }}
-              <small>{{ rental.returnDate }}</small>
+              {{ dateOnly(rental.rentDate) }}
+              <small>{{ dateOnly(rental.returnDate) }}</small>
             </span>
             <span>
-              {{ rental.dailyAmount }}
+              {{ currency(rental.dailyAmount) }}
               <small>{{ rental.days }} dias</small>
             </span>
             <span
               class="approval-pill"
               :class="{ pending: rental.approval === 'Pendiente', rejected: rental.approval === 'Rechazada' }"
             >
-              {{ rental.approval }}
+              {{ approvalLabel(rental.approval) }}
             </span>
             <span
               class="status-pill"
-              :class="{ returned: rental.status === 'Returned', reserved: rental.status === 'Reserved', cancelled: rental.status === 'Cancelled' }"
+              :class="visualEstadoClass(rental)"
             >
-              {{ rental.status }}
+              {{ visualEstadoLabel(rental) }}
             </span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(rental)">
+              <button type="button" aria-label="Editar" @click="openEditForm(rental)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="More">
-                <span class="material-symbols-outlined">more_vert</span>
+              <button type="button" aria-label="Eliminar" @click="removeRental(rental)">
+                <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
           </div>
@@ -296,34 +431,34 @@ function exportRentalsPdf() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nueva Renta' : 'Editar Renta' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label>
               <span>No. Renta</span>
-              <input v-model="form.id" type="text" />
+              <input v-model="form.rentalNumber" type="text" />
             </label>
 
             <label>
               <span>Empleado</span>
-              <select v-model="form.employee">
-                <option v-for="employee in employees" :key="employee">{{ employee }}</option>
+              <select v-model.number="form.employeeId">
+                <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.name }}</option>
               </select>
             </label>
 
             <label>
               <span>Vehiculo</span>
-              <select v-model="form.vehicle">
-                <option v-for="vehicle in vehicles" :key="vehicle">{{ vehicle }}</option>
+              <select v-model.number="form.vehicleId" @change="updateAmountFromVehicle">
+                <option v-for="vehicle in vehicles" :key="vehicle.id" :value="vehicle.id">{{ vehicleName(vehicle) }}</option>
               </select>
             </label>
 
             <label>
               <span>Cliente</span>
-              <select v-model="form.client">
-                <option v-for="client in clients" :key="client">{{ client }}</option>
+              <select v-model.number="form.clientId">
+                <option v-for="client in clients" :key="client.id" :value="client.id">{{ client.name }}</option>
               </select>
             </label>
 
@@ -342,7 +477,7 @@ function exportRentalsPdf() {
             <div class="form-grid">
               <label>
                 <span>Monto x Dia</span>
-                <input v-model="form.dailyAmount" type="text" />
+                <input v-model.number="form.dailyAmount" min="0" step="0.01" type="number" />
               </label>
 
               <label>
@@ -360,15 +495,15 @@ function exportRentalsPdf() {
               <label>
                 <span>Origen</span>
                 <select v-model="form.origin">
-                  <option>Administracion</option>
-                  <option>App Web</option>
+                  <option value="Administracion">Administracion</option>
+                  <option value="AppWeb">App Web</option>
                 </select>
               </label>
 
               <label>
                 <span>Aprobacion</span>
                 <select v-model="form.approval">
-                  <option>No aplica</option>
+                  <option value="NoAplica">No aplica</option>
                   <option>Pendiente</option>
                   <option>Aprobada</option>
                   <option>Rechazada</option>
@@ -379,27 +514,27 @@ function exportRentalsPdf() {
             <label>
               <span>Estado</span>
               <select v-model="form.status">
-                <option>Reserved</option>
-                <option>Active</option>
-                <option>Returned</option>
-                <option>Cancelled</option>
+                <option value="Reserved">Reservada</option>
+                <option value="Active">Activa</option>
+                <option value="Returned">Devuelta</option>
+                <option value="Cancelled">Cancelada</option>
               </select>
             </label>
 
             <div class="approval-actions">
-              <button type="button" @click="form.approval = 'Aprobada'">
+              <button type="button" @click="approveRental">
                 <span class="material-symbols-outlined">check_circle</span>
                 Aprobar
               </button>
-              <button type="button" @click="form.approval = 'Rechazada'">
+              <button type="button" @click="rejectRental">
                 <span class="material-symbols-outlined">cancel</span>
                 Rechazar
               </button>
             </div>
 
             <footer>
-              <button type="button" @click="closeForm">Cancelar</button>
-              <button type="button" @click="closeForm">Guardar Renta</button>
+              <button type="button" @click="closeForm">Cancelarar</button>
+              <button type="button" @click="saveForm">Guardar Renta</button>
             </footer>
           </aside>
         </div>
@@ -455,6 +590,16 @@ function exportRentalsPdf() {
   color: #15110a;
   min-height: 46px;
   padding: 0 18px;
+}
+
+.rentals-message {
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.25);
+  border-radius: 8px;
+  color: #74f0a0;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .summary-grid {
@@ -553,6 +698,11 @@ function exportRentalsPdf() {
 .approval-pill.pending {
   background: rgba(251, 191, 36, 0.12);
   color: #fbbf24;
+}
+
+.status-pill.paymentPending {
+  background: rgba(241, 185, 75, 0.16);
+  color: #ffe2a3;
 }
 
 .status-pill.returned,
@@ -730,3 +880,7 @@ function exportRentalsPdf() {
   }
 }
 </style>
+
+
+
+

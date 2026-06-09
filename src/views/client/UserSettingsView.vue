@@ -1,12 +1,136 @@
 <script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
 import UserSidebar from '../../components/UserSidebar.vue'
 import UserTopbar from '../../components/UserTopbar.vue'
+import { apiFetch } from '../../services/api'
 
-const accountStats = [
-  { label: 'TOTAL TRIPS', value: '142' },
-  { label: 'MEMBER SINCE', value: '2021-08' },
-  { label: 'LOGIN ACTIVITY', value: 'Active Now' },
-]
+type PersonType = 'Fisica' | 'Juridica'
+
+type AccountProfile = {
+  id: number
+  fullName: string
+  email: string
+  role: string
+  client?: {
+    id: number
+    name: string
+    identificationNumber: string
+    creditLimit: number
+    personType: PersonType
+    status: string
+  }
+}
+
+const profile = ref<AccountProfile | null>(null)
+const isLoading = ref(false)
+const isSavingProfile = ref(false)
+const isSavingPassword = ref(false)
+const profileMessage = ref('')
+const passwordMessage = ref('')
+const profileSuccess = ref(false)
+const passwordSuccess = ref(false)
+
+const profileForm = reactive({
+  fullName: '',
+  email: '',
+  identificationNumber: '',
+  personType: 'Fisica' as PersonType,
+  creditLimit: 0,
+})
+
+const passwordForm = reactive({
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+})
+
+const accountStats = computed(() => [
+  { label: 'ACCOUNT ESTADO', value: profile.value?.client?.status ?? 'Active' },
+  { label: 'TIPO DE PERSONA', value: profile.value?.client?.personType ?? 'Fisica' },
+  { label: 'LIMITE DE CREDITO', value: currency(profile.value?.client?.creditLimit ?? 0) },
+])
+
+function currency(value: number) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+}
+
+function fillForm(data: AccountProfile) {
+  profileForm.fullName = data.fullName
+  profileForm.email = data.email
+  profileForm.identificationNumber = data.client?.identificationNumber ?? ''
+  profileForm.personType = data.client?.personType ?? 'Fisica'
+  profileForm.creditLimit = data.client?.creditLimit ?? 0
+}
+
+async function loadProfile() {
+  isLoading.value = true
+  profileMessage.value = ''
+
+  try {
+    const data = await apiFetch<AccountProfile>('/api/account/profile')
+    profile.value = data
+    fillForm(data)
+  } catch {
+    profileMessage.value = 'No se pudo cargar tu perfil.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function saveProfile() {
+  isSavingProfile.value = true
+  profileMessage.value = ''
+  profileSuccess.value = false
+
+  try {
+    await apiFetch<void>('/api/account/profile', {
+      method: 'PUT',
+      body: JSON.stringify(profileForm),
+      skipJson: true,
+    })
+    await loadProfile()
+    profileSuccess.value = true
+    profileMessage.value = 'Perfil actualizado correctamente.'
+  } catch {
+    profileMessage.value = 'No se pudo actualizar el perfil.'
+  } finally {
+    isSavingProfile.value = false
+  }
+}
+
+async function savePassword() {
+  passwordMessage.value = ''
+  passwordSuccess.value = false
+
+  if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+    passwordMessage.value = 'La nueva contrasena y la confirmacion no coinciden.'
+    return
+  }
+
+  isSavingPassword.value = true
+
+  try {
+    await apiFetch<void>('/api/account/password', {
+      method: 'PUT',
+      body: JSON.stringify({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      }),
+      skipJson: true,
+    })
+    passwordForm.currentPassword = ''
+    passwordForm.newPassword = ''
+    passwordForm.confirmPassword = ''
+    passwordSuccess.value = true
+    passwordMessage.value = 'Contrasena actualizada correctamente.'
+  } catch {
+    passwordMessage.value = 'No se pudo actualizar la contrasena.'
+  } finally {
+    isSavingPassword.value = false
+  }
+}
+
+onMounted(loadProfile)
 </script>
 
 <template>
@@ -14,74 +138,63 @@ const accountStats = [
     <UserSidebar active-section="settings" />
 
     <section class="settings-main">
-      <UserTopbar account-status="Account: Active" />
+      <UserTopbar
+        account-status="Cuenta: Activa"
+        :user-name="profile?.fullName ?? 'Cliente'"
+        user-role="AJUSTES CLIENTE"
+      />
 
       <div class="settings-content">
         <section class="settings-intro">
-          <h1>Account Settings</h1>
-          <p>Manage your personal information, security protocols, and privacy preferences.</p>
+          <h1>Ajustes de cuenta</h1>
+          <p>Administra tus datos personales y la seguridad de tu cuenta.</p>
         </section>
+
+        <p v-if="isLoading" class="settings-message">Cargando perfil...</p>
 
         <div class="settings-grid">
           <div class="settings-left">
             <section class="settings-card">
               <header class="card-title">
                 <span class="material-symbols-outlined">badge</span>
-                PERSONAL INFORMATION
+                INFORMACION PERSONAL
               </header>
 
-              <div class="profile-form">
+              <form class="profile-form" @submit.prevent="saveProfile">
                 <label>
-                  <span>Full Name</span>
-                  <input value="Alexander Vance" type="text" />
+                  <span>Nombre completo</span>
+                  <input v-model="profileForm.fullName" required type="text" />
                 </label>
                 <label>
-                  <span>Email Address</span>
-                  <input value="alexander.vance@luxedrive.vip" type="email" />
+                  <span>Correo electronico</span>
+                  <input v-model="profileForm.email" required type="email" />
+                </label>
+                <label>
+                  <span>Cedula / RNC</span>
+                  <input v-model="profileForm.identificationNumber" maxlength="20" required type="text" />
+                </label>
+                <label>
+                  <span>Tipo Persona</span>
+                  <select v-model="profileForm.personType" required>
+                    <option value="Fisica">Fisica</option>
+                    <option value="Juridica">Juridica</option>
+                  </select>
                 </label>
                 <label class="wide">
-                  <span>Phone Number</span>
-                  <input value="+1 (555) 902-4821" type="tel" />
+                  <span>Limite Credito</span>
+                  <input v-model.number="profileForm.creditLimit" min="0" required type="number" />
                 </label>
-              </div>
 
-              <div class="button-row">
-                <button class="primary-button" type="button">Update Profile</button>
-              </div>
-            </section>
+                <p v-if="profileMessage" class="settings-message" :class="{ success: profileSuccess }">
+                  {{ profileMessage }}
+                </p>
 
-            <section class="settings-card">
-              <header class="card-title">
-                <span class="material-symbols-outlined">shield</span>
-                ACCOUNT PRIVACY
-              </header>
-
-              <div class="preference-list">
-                <article class="preference-row">
-                  <div>
-                    <h3>Email Notifications</h3>
-                    <p>Receive booking confirmations and invoices via email.</p>
-                  </div>
-                  <button class="toggle on" type="button"><span></span></button>
-                </article>
-
-                <article class="preference-row">
-                  <div>
-                    <h3>Marketing & Research</h3>
-                    <p>Allow us to contact you for product feedback and offers.</p>
-                  </div>
-                  <button class="toggle" type="button"><span></span></button>
-                </article>
-
-                <article class="data-card">
-                  <h3>Data Management</h3>
-                  <p>Export all your trip history and personal data as a JSON file.</p>
-                  <button type="button">
-                    <span class="material-symbols-outlined">download</span>
-                    Request Archive
+                <div class="button-row wide">
+                  <button class="primary-button" :disabled="isSavingProfile" type="submit">
+                    {{ isSavingProfile ? 'Actualizando...' : 'Actualizar perfil' }}
                   </button>
-                </article>
-              </div>
+                </div>
+              </form>
             </section>
           </div>
 
@@ -89,36 +202,31 @@ const accountStats = [
             <section class="settings-card">
               <header class="card-title">
                 <span class="material-symbols-outlined">lock</span>
-                SECURITY
+                SEGURIDAD
               </header>
 
-              <div class="security-form">
+              <form class="security-form" @submit.prevent="savePassword">
                 <label>
-                  <span>Current Password</span>
-                  <input value="••••••••" type="password" />
+                  <span>Contrasena actual</span>
+                  <input v-model="passwordForm.currentPassword" required type="password" />
                 </label>
                 <label>
-                  <span>New Password</span>
-                  <input value="••••••••" type="password" />
+                  <span>Nueva contrasena</span>
+                  <input v-model="passwordForm.newPassword" minlength="4" required type="password" />
                 </label>
                 <label>
-                  <span>Confirm New Password</span>
-                  <input value="••••••••" type="password" />
+                  <span>Confirm Nueva contrasena</span>
+                  <input v-model="passwordForm.confirmPassword" minlength="4" required type="password" />
                 </label>
-              </div>
 
-              <button class="secondary-button" type="button">Update Password</button>
-            </section>
+                <p v-if="passwordMessage" class="settings-message" :class="{ success: passwordSuccess }">
+                  {{ passwordMessage }}
+                </p>
 
-            <section class="accent-panel" aria-label="Membership highlight"></section>
-
-            <section class="danger-card">
-              <header>
-                <span class="material-symbols-outlined">report</span>
-                DANGER ZONE
-              </header>
-              <p>Once you delete your account, there is no going back. Please be certain.</p>
-              <button type="button">Close Account</button>
+                <button class="secondary-button" :disabled="isSavingPassword" type="submit">
+                  {{ isSavingPassword ? 'Actualizando...' : 'Actualizar contrasena' }}
+                </button>
+              </form>
             </section>
           </aside>
         </div>
@@ -145,7 +253,6 @@ const accountStats = [
   --set-muted: #c1c6d7;
   --set-accent: #f1b94b;
   --set-accent-soft: #ffe2a3;
-  --set-danger: #f2a19b;
   --user-sidebar-accent: var(--set-accent);
   --user-sidebar-accent-soft: var(--set-accent-soft);
   --user-sidebar-border: var(--set-border);
@@ -167,11 +274,10 @@ const accountStats = [
 }
 
 .settings-content {
-  padding: 0 32px 72px;
+  padding: 40px 32px 72px;
 }
 
 .settings-intro {
-  padding-top: 2px;
   margin-bottom: 44px;
 }
 
@@ -198,18 +304,17 @@ const accountStats = [
 .settings-right {
   display: grid;
   gap: 28px;
+  align-content: start;
 }
 
-.settings-card,
-.danger-card {
+.settings-card {
   background: var(--set-card);
   border: 1px solid var(--set-border);
   border-radius: 8px;
   padding: 30px;
 }
 
-.card-title,
-.danger-card header {
+.card-title {
   align-items: center;
   color: var(--set-accent-soft);
   display: flex;
@@ -220,8 +325,7 @@ const accountStats = [
   margin-bottom: 28px;
 }
 
-.card-title .material-symbols-outlined,
-.danger-card .material-symbols-outlined {
+.card-title .material-symbols-outlined {
   color: var(--set-accent);
 }
 
@@ -245,24 +349,24 @@ label span {
   font-weight: 800;
 }
 
-input {
+input,
+select {
   background: var(--set-field);
   border: 1px solid var(--set-border);
   border-radius: 0;
   color: var(--set-text);
-  min-height: 58px;
+  min-height: 52px;
   padding: 0 16px;
 }
 
 .button-row {
   display: flex;
   justify-content: flex-end;
-  margin-top: 40px;
+  margin-top: 18px;
 }
 
 .primary-button,
-.secondary-button,
-.danger-card button {
+.secondary-button {
   border-radius: 3px;
   font-weight: 900;
   min-height: 42px;
@@ -282,105 +386,25 @@ input {
   width: 100%;
 }
 
-.preference-list {
-  display: grid;
-  gap: 32px;
-}
-
-.preference-row,
-.data-card {
-  background: rgba(16, 16, 18, 0.32);
-  border: 1px solid rgba(65, 71, 84, 0.36);
-  padding: 24px;
-}
-
-.preference-row {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.preference-row h3,
-.data-card h3 {
-  font-size: 1.15rem;
-  font-weight: 900;
-}
-
-.preference-row p,
-.data-card p,
-.danger-card p {
-  color: var(--set-muted);
-}
-
-.toggle {
-  align-items: center;
-  background: #3a3939;
-  border: 0;
-  border-radius: 999px;
-  display: flex;
-  height: 30px;
-  justify-content: flex-start;
-  padding: 3px;
-  width: 56px;
-}
-
-.toggle span {
-  background: #fff;
-  border-radius: 999px;
-  height: 24px;
-  width: 24px;
-}
-
-.toggle.on {
-  background: var(--set-accent);
-  justify-content: flex-end;
-}
-
-.data-card {
-  border-style: dashed;
-}
-
-.data-card button {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  color: var(--set-accent-soft);
-  display: flex;
-  font-weight: 900;
-  gap: 10px;
-  margin-top: 16px;
-}
-
 .security-form {
   display: grid;
   gap: 18px;
-  margin-bottom: 30px;
 }
 
-.accent-panel {
-  background: var(--set-accent);
+.settings-message {
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.28);
   border-radius: 8px;
-  min-height: 240px;
+  color: #fca5a5;
+  font-weight: 800;
+  margin: 0;
+  padding: 12px 14px;
 }
 
-.danger-card {
-  border-color: rgba(242, 161, 155, 0.38);
-}
-
-.danger-card header {
-  color: var(--set-danger);
-}
-
-.danger-card .material-symbols-outlined {
-  color: var(--set-danger);
-}
-
-.danger-card button {
-  background: transparent;
-  border: 1px solid var(--set-danger);
-  color: var(--set-danger);
-  width: 100%;
+.settings-message.success {
+  background: rgba(74, 222, 128, 0.12);
+  border-color: rgba(74, 222, 128, 0.28);
+  color: #74f0a0;
 }
 
 .stats-grid {
@@ -412,6 +436,11 @@ input {
   font-weight: 500;
 }
 
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 @media (max-width: 1100px) {
   .settings-shell {
     grid-template-columns: 76px minmax(0, 1fr);
@@ -437,3 +466,7 @@ input {
   }
 }
 </style>
+
+
+
+

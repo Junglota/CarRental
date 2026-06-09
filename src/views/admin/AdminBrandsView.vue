@@ -1,47 +1,62 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import {
+  catalogCode,
+  createResource,
+  deleteResource,
+  listResource,
+  updateResource,
+  type BaseCatalog,
+} from '../../services/adminCrud'
 
-type Brand = {
-  id: string
-  description: string
-  status: 'Active' | 'Inactive'
-}
+type Brand = BaseCatalog
 
-const brands: Brand[] = [
-  { id: 'B-001', description: 'Toyota', status: 'Active' },
-  { id: 'B-002', description: 'Honda', status: 'Active' },
-  { id: 'B-003', description: 'Kia', status: 'Inactive' },
-]
-
-const totals = [
-  { label: 'Total Marcas', value: '3', icon: 'sell' },
-  { label: 'Activas', value: '2', icon: 'check_circle' },
-  { label: 'Inactivas', value: '1', icon: 'pause_circle' },
-]
+const resourcePath = '/api/brands'
+const brands = ref<Brand[]>([])
 
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const isLoading = ref(false)
+const errorMessage = ref('')
 const filters = reactive({
   description: '',
   status: '',
 })
 const form = reactive<Brand>({
-  id: 'B-004',
-  description: 'Nissan',
+  id: 0,
+  description: '',
   status: 'Active',
 })
 
+const totals = computed(() => [
+  { label: 'Total Marcas', value: String(brands.value.length), icon: 'sell' },
+  { label: 'Activas', value: String(brands.value.filter((item) => item.status === 'Active').length), icon: 'check_circle' },
+  { label: 'Inactivas', value: String(brands.value.filter((item) => item.status === 'Inactive').length), icon: 'pause_circle' },
+])
+
+async function loadMarcas() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    brands.value = await listResource<Brand>(resourcePath)
+  } catch {
+    errorMessage.value = 'No se pudieron cargar las marcas.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
 function openCreateForm() {
   formMode.value = 'create'
-  form.id = 'B-004'
-  form.description = 'Nissan'
+  form.id = 0
+  form.description = ''
   form.status = 'Active'
   isFormOpen.value = true
 }
 
-function openEditForm(brand: Brand) {
+function openEditarForm(brand: Brand) {
   formMode.value = 'edit'
   form.id = brand.id
   form.description = brand.description
@@ -53,8 +68,8 @@ function closeForm() {
   isFormOpen.value = false
 }
 
-const filteredBrands = computed(() =>
-  brands.filter((brand) => {
+const filteredMarcas = computed(() =>
+  brands.value.filter((brand) => {
     const descriptionMatches = brand.description.toLowerCase().includes(filters.description.toLowerCase().trim())
     const statusMatches = !filters.status || brand.status === filters.status
 
@@ -66,10 +81,29 @@ function clearFilters() {
   filters.description = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  if (formMode.value === 'create') {
+    delete (payload as Partial<Brand>).id
+    await createResource(resourcePath, payload)
+  } else {
+    await updateResource(resourcePath, payload)
+  }
+  closeForm()
+  await loadMarcas()
+}
+
+async function removeBrand(brand: Brand) {
+  await deleteResource(resourcePath, brand.id)
+  await loadMarcas()
+}
+
+onMounted(loadMarcas)
 </script>
 
 <template>
-  <AdminShell active-section="brands" search-placeholder="Search brands..." title="Brands">
+  <AdminShell active-section="brands" search-placeholder="Buscar marcas..." title="Marcas">
     <div class="brands-page">
       <section class="catalog-hero">
         <div>
@@ -78,9 +112,11 @@ function clearFilters() {
         </div>
         <button type="button" @click="openCreateForm">
           <span class="material-symbols-outlined">add_circle</span>
-          Add New Brand
+          Agregar marca
         </button>
       </section>
+      <p v-if="errorMessage" class="catalog-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="catalog-message">Cargando marcas...</p>
 
       <section class="summary-grid">
         <article v-for="total in totals" :key="total.label">
@@ -102,8 +138,8 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Active</option>
-            <option>Inactive</option>
+            <option value="Active">Activo</option>
+            <option value="Inactive">Inactivo</option>
           </select>
         </label>
 
@@ -125,15 +161,15 @@ function clearFilters() {
             <span>Acciones</span>
           </div>
 
-          <div v-for="brand in filteredBrands" :key="brand.id" class="catalog-row">
-            <strong>{{ brand.id }}</strong>
+          <div v-for="brand in filteredMarcas" :key="brand.id" class="catalog-row">
+            <strong>{{ catalogCode('B', brand.id) }}</strong>
             <span>{{ brand.description }}</span>
-            <span class="status-pill" :class="{ inactive: brand.status === 'Inactive' }">{{ brand.status }}</span>
+            <span class="status-pill" :class="{ inactive: brand.status === 'Inactive' }">{{ brand.status === 'Active' ? 'Activo' : 'Inactivo' }}</span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(brand)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(brand)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="Delete">
+              <button type="button" aria-label="Eliminar" @click="removeBrand(brand)">
                 <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
@@ -141,10 +177,10 @@ function clearFilters() {
         </div>
 
         <footer class="catalog-footer">
-          <span>Mostrando {{ filteredBrands.length }} de {{ brands.length }} marcas</span>
+          <span>Mostrando {{ filteredMarcas.length }} de {{ brands.length }} marcas</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -154,14 +190,14 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nueva Marca' : 'Editar Marca' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label>
               <span>Identificador</span>
-              <input v-model="form.id" type="text" />
+              <input :value="form.id ? catalogCode('B', form.id) : 'Nueva'" disabled type="text" />
             </label>
 
             <label>
@@ -172,8 +208,8 @@ function clearFilters() {
             <label>
               <span>Estado</span>
               <select v-model="form.status">
-                <option>Active</option>
-                <option>Inactive</option>
+                <option value="Active">Activo</option>
+                <option value="Inactive">Inactivo</option>
               </select>
             </label>
 
@@ -183,8 +219,8 @@ function clearFilters() {
             </div>
 
             <footer>
-              <button type="button" @click="closeForm">Cancel</button>
-              <button type="button" @click="closeForm">Save Brand</button>
+              <button type="button" @click="closeForm">Cancelar</button>
+              <button type="button" @click="saveForm">Guardar marca</button>
             </footer>
           </aside>
         </div>
@@ -284,6 +320,16 @@ function clearFilters() {
 .summary-grid strong {
   font-size: 1.85rem;
   line-height: 1;
+}
+
+.catalog-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .catalog-card {
@@ -481,3 +527,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

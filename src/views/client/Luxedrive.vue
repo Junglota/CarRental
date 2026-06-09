@@ -1,23 +1,35 @@
 <script setup>
-import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import LandingTopbar from '../../components/LandingTopbar.vue'
+import { apiFetch } from '../../services/api'
 
 const heroImage = ref(null)
 const router = useRouter()
 
+function dateInputValue(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+const today = new Date()
+const tomorrow = new Date(today)
+tomorrow.setDate(today.getDate() + 1)
+
 const reservation = reactive({
-  pickupDate: '2024-11-20',
+  pickupDate: dateInputValue(today),
   pickupTime: '09:00',
-  dropoffDate: '2024-11-22',
+  dropoffDate: dateInputValue(tomorrow),
   dropoffTime: '17:00',
 })
 
-const navLinks = ['Fleet', 'Services', 'Locations', 'Contact']
-
-const vehicles = [
+const fallbackVehicles = [
   {
     name: 'Tesla Model 3',
-    price: '$120/day',
+    price: '$120/dia',
     image: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDqZBwQrWagJJTbq7lgWPXV_VdpDvbpRanuvfwGgBSugdOcxViWQ__cgC4zvO0fEX1VNCglMoelq-1yLNPz0bSKuse2BZjBGOaAvin13NDV-8aZMxU4Lt2rk83I9KNp2abg0cY2ZSl5iffAQwdyy-u01INtB-lJdJQkmJA2RZ2YwjTjqMyw_3SMsWZ00OT7S_hpS47WPapyh_JffrLvBOAYDA33nZxGSBHF2LDa5oB7TnxhODaZ4HStiVvBGoEbPZQwiWFRuHm2fnQ',
     specs: [
       { icon: 'battery_charging_full', label: 'EV' },
@@ -26,43 +38,46 @@ const vehicles = [
   },
   {
     name: 'BMW X5',
-    price: '$180/day',
+    price: '$180/dia',
     image: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB3e0hUrVcs3DBuY7Pm7zlTAqHTwH0YslLoJs2MamIcq51cJSuWFjMPoeinBMA6rcvfRlzmokk5FlQhZH2QcebkFQsY3fduntJFLHjkg-HuQCkEhH7TaDUJRiEAETkBrpuktfeA3BJ2gJsufoipgh9KkSNRsZhAp-GC79yXsu0wysMSejI9c1z4dYaCTvhfErLMvn6lt7yInl9A9gs6HSglpw7TW0pzYEf4dx7ijwaLc7MduJxp-pM0KsFr3d_rRuXP1qCbPL8o4EE',
     specs: [
-      { icon: 'settings', label: 'Auto' },
+      { icon: 'settings', label: 'Automatico' },
       { icon: 'person', label: '7' },
     ],
   },
   {
     name: 'Porsche 911',
-    price: '$450/day',
+    price: '$450/dia',
     image: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBTJSfpZrkUnbjDhf25B_olvvSqyPZd964ucxx1NA4ssJqjp0PWAQld7KlP0b55wY-EThbGw5qE2tG8dCCSeVvQPAZFl1o85gSDby8Gi7-fH_IZVYeL3favoa7IMyaD5Wd2yr1Dig7pwdBjFa7h6xJDNX9umAyD_-Hzd8gMJdC9dRM1QWY6UrCQGo7yOWonPh2vl_DYwJKDI8D0pyq_59U3vK0tQLtQpNpY5nsIR-9jw6VtwLi7pW2KvoV5RiLazG6z6L5lE0Vc45M',
     specs: [
-      { icon: 'speed', label: 'Sport' },
+      { icon: 'speed', label: 'Deportivo' },
       { icon: 'person', label: '2' },
     ],
   },
 ]
 
+const vehicles = ref([])
+const featuredVehicles = computed(() => vehicles.value.slice(0, 3))
+
 const services = [
   {
     icon: 'support_agent',
-    title: '24/7 Support',
-    description: 'Our dedicated concierge team is available around the clock to assist with any request, ensuring a seamless journey from start to finish.',
+    title: 'Soporte 24/7',
+    description: 'Nuestro equipo esta disponible todo el dia para ayudarte con cualquier solicitud antes, durante o despues de tu renta.',
   },
   {
     icon: 'verified_user',
-    title: 'Comprehensive Insurance',
-    description: 'Drive with total peace of mind. Every rental includes premium multi-point coverage and zero-deductible options for ultimate security.',
+    title: 'Cobertura completa',
+    description: 'Conduce con tranquilidad. Cada renta incluye opciones de cobertura pensadas para protegerte durante todo el trayecto.',
   },
   {
     icon: 'digital_out_of_home',
-    title: 'Seamless Digital Inspection',
-    description: 'Skip the paperwork. Our AI-driven digital inspection app records vehicle condition in seconds via your smartphone for instant pick-up.',
+    title: 'Inspeccion digital',
+    description: 'Reducimos el papeleo registrando el estado del vehiculo de forma rapida y clara antes de la entrega.',
   },
 ]
 
-const footerLinks = ['Privacy Policy', 'Terms of Service', 'Rental Agreement', 'Contact Support']
+const footerLinks = ['Politica de privacidad', 'Terminos del servicio', 'Contrato de renta', 'Contactar soporte']
 
 function openAvailableVehicles() {
   router.push({
@@ -76,12 +91,41 @@ function openAvailableVehicles() {
   })
 }
 
+function vehicleName(vehicle) {
+  return [vehicle.brand?.description, vehicle.vehicleModel?.description, vehicle.description].filter(Boolean).join(' ')
+}
+
+function mapVehicle(vehicle, index) {
+  const fallback = fallbackVehicles[index % fallbackVehicles.length]
+
+  return {
+    id: vehicle.id,
+    name: vehicleName(vehicle),
+    price: `USD ${Number(vehicle.dailyRate ?? 0).toLocaleString('en-US')}/dia`,
+    image: vehicle.photoUrl || fallback.image,
+    specs: [
+      { icon: 'category', label: vehicle.vehicleType?.description ?? 'Vehiculo' },
+      { icon: 'local_gas_station', label: vehicle.fuelType?.description ?? 'Combustible' },
+    ],
+  }
+}
+
+async function loadFleet() {
+  try {
+    const availableVehicles = await apiFetch('/api/vehicles/available')
+    vehicles.value = availableVehicles.map(mapVehicle)
+  } catch {
+    vehicles.value = fallbackVehicles
+  }
+}
+
 function handleScroll() {
   if (!heroImage.value) return
   heroImage.value.style.transform = `scale(1.05) translateY(${window.scrollY * 0.2}px)`
 }
 
 onMounted(() => {
+  loadFleet()
   window.addEventListener('scroll', handleScroll)
 })
 
@@ -92,38 +136,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="min-h-screen bg-background text-on-background font-body-md text-body-md antialiased overflow-x-hidden">
-    <nav class="sticky top-0 z-50 bg-surface border-b border-outline-variant/20">
-      <div class="flex justify-between items-center w-full px-container-padding h-20 max-w-7xl mx-auto">
-        <div class="font-headline-h2 text-headline-h2 font-bold tracking-tighter text-primary">LUXEDRIVE</div>
-
-        <div class="hidden md:flex gap-stack-lg items-center">
-          <a
-            v-for="link in navLinks"
-            :key="link"
-            href="#"
-            class="font-body-md text-body-md transition-colors duration-200"
-            :class="link === 'Fleet' ? 'text-primary font-semibold border-b-2 border-primary pb-1' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/50'"
-          >
-            {{ link }}
-          </a>
-        </div>
-
-        <div class="flex items-center gap-stack-md">
-          <button class="active:scale-95 transition-transform duration-150 p-2 text-on-surface-variant" type="button">
-            <RouterLink :to="{ name: 'client-login', query: { redirect: '/' } }">
-              <span class="material-symbols-outlined">account_circle</span>
-            </RouterLink>
-          </button>
-          <button
-            @click="openAvailableVehicles"
-            class="bg-primary-container text-on-primary-container px-6 py-2 font-bold hover:opacity-90 transition-all active:scale-95 rounded-lg"
-            type="button"
-          >
-            Book Now
-          </button>
-        </div>
-      </div>
-    </nav>
+    <LandingTopbar active-section="fleet" />
 
     <section class="relative min-h-[921px] flex items-center overflow-hidden">
       <div class="absolute inset-0 z-0">
@@ -139,20 +152,20 @@ onBeforeUnmount(() => {
       <div class="relative z-10 w-full max-w-7xl mx-auto px-container-padding flex flex-col md:flex-row items-center gap-stack-lg">
         <div class="w-full md:w-1/2">
           <h1 class="font-headline-h1 text-headline-h1 text-on-background mb-stack-md">
-            Engineered for <span class="text-primary-container">Precision</span>. Built for the Driven.
+            Precision en cada <span class="text-primary-container">renta</span>. Flota lista para moverse.
           </h1>
           <p class="text-on-surface-variant max-w-md mb-stack-lg">
-            Experience the pinnacle of automotive engineering with our curated fleet of luxury and performance vehicles.
+            Elige entre vehiculos cuidadosamente mantenidos para viajes ejecutivos, familiares o de alto desempeno.
           </p>
         </div>
 
         <div class="w-full md:w-1/2 flex justify-end">
           <div class="glass-panel p-stack-lg rounded-xl w-full max-w-md shadow-2xl">
-            <h3 class="font-headline-h2 text-headline-h2 mb-stack-lg">Quick Reservation</h3>
+            <h3 class="font-headline-h2 text-headline-h2 mb-stack-lg">Reserva rapida</h3>
 
             <div class="space-y-stack-md">
               <div class="space-y-stack-sm">
-                <label class="font-label-caps text-label-caps text-on-surface-variant uppercase">Pick-up</label>
+                <label class="font-label-caps text-label-caps text-on-surface-variant uppercase">Recogida</label>
                 <div class="grid grid-cols-2 gap-stack-sm">
                   <div class="bg-surface-container border border-outline-variant p-stack-sm rounded flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary text-sm">calendar_today</span>
@@ -166,7 +179,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="space-y-stack-sm">
-                <label class="font-label-caps text-label-caps text-on-surface-variant uppercase">Drop-off</label>
+                <label class="font-label-caps text-label-caps text-on-surface-variant uppercase">Devolucion</label>
                 <div class="grid grid-cols-2 gap-stack-sm">
                   <div class="bg-surface-container border border-outline-variant p-stack-sm rounded flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary text-sm">calendar_today</span>
@@ -185,31 +198,31 @@ onBeforeUnmount(() => {
               class="w-full mt-stack-lg bg-primary-container text-on-primary-container py-4 font-bold text-headline-h2 rounded shadow-lg shadow-primary-container/20 hover:brightness-110 active:scale-[0.98] transition-all"
               type="button"
             >
-              Search Fleet
+              Buscar flota
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="py-stack-lg bg-surface">
+    <section id="fleet" class="py-stack-lg bg-surface">
       <div class="max-w-7xl mx-auto px-container-padding">
         <div class="flex justify-between items-end mb-stack-lg">
           <div>
-            <h2 class="font-label-caps text-label-caps text-primary mb-stack-sm uppercase">Curated Selection</h2>
-            <h3 class="font-headline-h1 text-headline-h1">Our Fleet</h3>
+            <h2 class="font-label-caps text-label-caps text-primary mb-stack-sm uppercase">Seleccion destacada</h2>
+            <h3 class="font-headline-h1 text-headline-h1">Nuestra flota</h3>
           </div>
           <RouterLink
             class="text-primary font-semibold flex items-center gap-2 group"
             :to="{ name: 'available-vehicles' }"
           >
-            View All Vehicles
+            Ver todos los vehiculos
             <span class="material-symbols-outlined group-hover:translate-x-1 transition-transform">arrow_forward</span>
           </RouterLink>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-stack-lg">
-          <article v-for="vehicle in vehicles" :key="vehicle.name" class="bg-surface-container border border-outline-variant/30 rounded overflow-hidden group">
+          <article v-for="vehicle in featuredVehicles" :key="vehicle.id ?? vehicle.name" class="bg-surface-container border border-outline-variant/30 rounded overflow-hidden group">
             <div class="h-48 overflow-hidden relative">
               <img :alt="vehicle.name" :src="vehicle.image" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
             </div>
@@ -231,7 +244,7 @@ onBeforeUnmount(() => {
                 class="w-full border border-primary-container text-primary-container font-bold py-2 hover:bg-primary-container/10 transition-colors active:scale-95"
                 type="button"
               >
-                Book Now
+                Reservar
               </button>
             </div>
           </article>
@@ -242,8 +255,8 @@ onBeforeUnmount(() => {
     <section class="py-stack-lg bg-surface-container-lowest">
       <div class="max-w-7xl mx-auto px-container-padding">
         <div class="text-center mb-stack-lg">
-          <h2 class="font-label-caps text-label-caps text-primary mb-stack-sm uppercase tracking-widest">Excellence Guaranteed</h2>
-          <h3 class="font-headline-h1 text-headline-h1">Premium Service</h3>
+          <h2 class="font-label-caps text-label-caps text-primary mb-stack-sm uppercase tracking-widest">Servicio garantizado</h2>
+          <h3 class="font-headline-h1 text-headline-h1">Experiencia premium</h3>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-stack-lg">
@@ -262,7 +275,7 @@ onBeforeUnmount(() => {
       <div class="flex flex-col md:flex-row justify-between items-center w-full px-container-padding py-stack-lg max-w-7xl mx-auto gap-stack-md">
         <div class="flex flex-col gap-stack-sm">
           <div class="font-headline-h2 text-headline-h2 font-bold text-primary">LUXEDRIVE</div>
-          <p class="font-body-sm text-body-sm text-on-surface-variant max-w-xs">Engineered for those who demand precision and exclusivity in every mile.</p>
+          <p class="font-body-sm text-body-sm text-on-surface-variant max-w-xs">Pensado para quienes buscan precision, comodidad y confianza en cada trayecto.</p>
         </div>
 
         <div class="flex flex-wrap justify-center gap-stack-md">
@@ -311,3 +324,5 @@ html {
   font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 </style>
+
+

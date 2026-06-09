@@ -17,7 +17,7 @@ const vehicles: Vehicle[] = [
   {
     id: 1,
     name: 'Porsche 911 Carrera',
-    category: 'Sports',
+    category: 'Deportivo',
     price: 450,
     image:
       'https://lh3.googleusercontent.com/aida-public/AB6AXuBTJSfpZrkUnbjDhf25B_olvvSqyPZd964ucxx1NA4ssJqjp0PWAQld7KlP0b55wY-EThbGw5qE2tG8dCCSeVvQPAZFl1o85gSDby8Gi7-fH_IZVYeL3favoa7IMyaD5Wd2yr1Dig7pwdBjFa7h6xJDNX9umAyD_-Hzd8gMJdC9dRM1QWY6UrCQGo7yOWonPh2vl_DYwJKDI8D0pyq_59U3vK0tQLtQpNpY5nsIR-9jw6VtwLi7pW2KvoV5RiLazG6z6L5lE0Vc45M',
@@ -33,15 +33,15 @@ const vehicles: Vehicle[] = [
   {
     id: 3,
     name: 'Tesla Model 3 Long Range',
-    category: 'Electric',
+    category: 'Electrico',
     price: 120,
     image:
       'https://lh3.googleusercontent.com/aida-public/AB6AXuDqZBwQrWagJJTbq7lgWPXV_VdpDvbpRanuvfwGgBSugdOcxViWQ__cgC4zvO0fEX1VNCglMoelq-1yLNPz0bSKuse2BZjBGOaAvin13NDV-8aZMxU4Lt2rk83I9KNp2abg0cY2ZSl5iffAQwdyy-u01INtB-lJdJQkmJA2RZ2YwjTjqMyw_3SMsWZ00OT7S_hpS47WPapyh_JffrLvBOAYDA33nZxGSBHF2LDa5oB7TnxhODaZ4HStiVvBGoEbPZQwiWFRuHm2fnQ',
   },
   {
     id: 4,
-    name: 'Mercedes-Benz S-Class',
-    category: 'Executive',
+    name: 'Mercedes-Benz S-Categoria',
+    category: 'Ejecutivo',
     price: 310,
     image:
       'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=900&q=85',
@@ -51,7 +51,7 @@ const vehicles: Vehicle[] = [
 const defaultVehicle = vehicles[0] as Vehicle
 
 const payment = reactive({
-  method: 'Card',
+  method: 'Tarjeta',
   cardNumber: '',
   holder: '',
   expiry: '',
@@ -92,7 +92,7 @@ const reservationQuery = computed(() => ({
           :to="{ name: 'reservation-details', query: reservationQuery }"
         >
           <span class="material-symbols-outlined text-sm">arrow_back</span>
-          Back to reservation
+          Volver a la reserva
         </RouterLink>
       </div>
     </header>
@@ -104,22 +104,21 @@ const reservationQuery = computed(() => ({
             <p class="font-label-caps text-label-caps text-primary uppercase tracking-widest mb-stack-sm">
               Portal de Pagos y Confirmacion
             </p>
-            <h1 class="font-headline-h1 text-headline-h1 max-w-4xl">Secure payment.</h1>
+            <h1 class="font-headline-h1 text-headline-h1 max-w-4xl">Pago seguro.</h1>
             <p class="text-on-surface-variant max-w-2xl mt-stack-md">
-              This payment form is a front-end demo. Payment processing and booking settlement will
-              be connected after the API and authenticated session are ready.
+              Este formulario es una demostracion visual. El pago real se gestionara desde el portal del cliente.
             </p>
           </div>
 
           <section class="glass-panel rounded-xl p-stack-lg">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-stack-md mb-stack-lg">
               <div>
-                <p class="font-label-caps text-label-caps text-primary uppercase mb-stack-sm">Payment method</p>
-                <h2 class="font-headline-h2 text-[2rem] leading-tight font-bold">Choose how to pay</h2>
+                <p class="font-label-caps text-label-caps text-primary uppercase mb-stack-sm">Metodo de pago</p>
+                <h2 class="font-headline-h2 text-[2rem] leading-tight font-bold">Elige como pagar</h2>
               </div>
               <div class="flex gap-stack-sm">
                 <button
-                  v-for="method in ['Card', 'Transfer']"
+                  v-for="method in ['Tarjeta', 'Transferencia']"
                   :key="method"
                   @click="payment.method = method"
                   :class="payment.method === method ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container text-on-surface-variant'"
@@ -133,15 +132,15 @@ const reservationQuery = computed(() => ({
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-stack-sm">
               <label class="space-y-stack-sm md:col-span-2">
-                <span class="payment-label">Card number</span>
+                <span class="payment-label">Numero de tarjeta</span>
                 <input v-model="payment.cardNumber" class="payment-control" placeholder="4242 4242 4242 4242" type="text" />
               </label>
               <label class="space-y-stack-sm md:col-span-2">
-                <span class="payment-label">Cardholder</span>
+                <span class="payment-label">Titular</span>
                 <input v-model="payment.holder" class="payment-control" placeholder="Alex Morgan" type="text" />
               </label>
               <label class="space-y-stack-sm">
-                <span class="payment-label">Expiry</span>
+                <span class="payment-label">Expiracion</span>
                 <input v-model="payment.expiry" class="payment-control" placeholder="08/28" type="text" />
               </label>
               <label class="space-y-stack-sm">
@@ -153,15 +152,15 @@ const reservationQuery = computed(() => ({
             <div class="mt-stack-lg grid grid-cols-1 md:grid-cols-3 gap-stack-sm">
               <article class="payment-feature">
                 <span class="material-symbols-outlined text-primary">lock</span>
-                <strong>Encrypted checkout</strong>
+                <strong>Pago protegido</strong>
               </article>
               <article class="payment-feature">
                 <span class="material-symbols-outlined text-primary">receipt_long</span>
-                <strong>Instant receipt</strong>
+                <strong>Recibo inmediato</strong>
               </article>
               <article class="payment-feature">
                 <span class="material-symbols-outlined text-primary">verified_user</span>
-                <strong>Verified booking</strong>
+                <strong>Reserva verificada</strong>
               </article>
             </div>
           </section>
@@ -179,25 +178,25 @@ const reservationQuery = computed(() => ({
 
             <div class="space-y-stack-sm border-y border-outline-variant/20 py-stack-md mb-stack-md">
               <div class="payment-row">
-                <span>Pickup</span>
+                <span>Recogida</span>
                 <strong>{{ pickupDate }} · {{ pickupTime }}</strong>
               </div>
               <div class="payment-row">
-                <span>Drop-off</span>
+                <span>Devolucion</span>
                 <strong>{{ dropoffDate }} · {{ dropoffTime }}</strong>
               </div>
               <div class="payment-row">
-                <span>Reservation total</span>
+                <span>Total de reserva</span>
                 <strong>${{ total }}</strong>
               </div>
               <div class="payment-row">
-                <span>Processing fee</span>
+                <span>Cargo de procesamiento</span>
                 <strong>${{ processingFee }}</strong>
               </div>
             </div>
 
             <div class="payment-row text-primary mb-stack-md">
-              <span class="font-bold">Amount to pay</span>
+              <span class="font-bold">Monto a pagar</span>
               <strong class="text-[2.25rem] leading-none">${{ amountToPay }}</strong>
             </div>
 
@@ -206,7 +205,7 @@ const reservationQuery = computed(() => ({
               class="w-full bg-primary-container text-on-primary-container py-4 rounded-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all"
               type="button"
             >
-              Pay ${{ amountToPay }}
+              Pagar ${{ amountToPay }}
             </button>
           </div>
         </aside>
@@ -220,28 +219,27 @@ const reservationQuery = computed(() => ({
             <span class="material-symbols-outlined text-[2rem]">check</span>
           </div>
           <p class="font-label-caps text-label-caps text-primary uppercase tracking-widest mb-stack-sm">
-            Payment completed
+            Pago completado
           </p>
           <h2 class="font-headline-h2 text-[2rem] leading-tight font-bold mb-stack-sm">
-            Your reservation is confirmed.
+            Tu reserva esta confirmada.
           </h2>
           <p class="text-on-surface-variant mb-stack-lg">
-            Demo payment approved for {{ selectedVehicle.name }}. A receipt and pickup instructions
-            will be available from the customer portal.
+            Pago de demostracion aprobado para {{ selectedVehicle.name }}. El recibo y las instrucciones estaran disponibles en el portal del cliente.
           </p>
           <div class="grid grid-cols-1 gap-stack-sm">
             <RouterLink
               class="bg-primary-container text-on-primary-container py-3 rounded-lg font-bold"
               to="/"
             >
-              Return home
+              Volver al inicio
             </RouterLink>
             <button
               @click="showPaymentModal = false"
               class="text-on-surface-variant hover:text-primary transition-colors py-2"
               type="button"
             >
-              Close
+              Cerrar
             </button>
           </div>
         </section>
@@ -308,3 +306,7 @@ const reservationQuery = computed(() => ({
   width: min(100%, 28rem);
 }
 </style>
+
+
+
+

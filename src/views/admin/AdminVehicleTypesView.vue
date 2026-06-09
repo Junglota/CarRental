@@ -1,47 +1,63 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import {
+  catalogCode,
+  createResource,
+  deleteResource,
+  listResource,
+  updateResource,
+  type BaseCatalog,
+  type RecordStatus,
+} from '../../services/adminCrud'
 
-type VehicleType = {
-  id: string
-  description: string
-  status: 'Active' | 'Inactive'
-}
+type VehicleType = BaseCatalog
 
-const vehicleTypes: VehicleType[] = [
-  { id: 'VT-001', description: 'Automovil', status: 'Active' },
-  { id: 'VT-002', description: 'Camioneta', status: 'Active' },
-  { id: 'VT-003', description: 'Furgoneta', status: 'Inactive' },
-]
-
-const totals = [
-  { label: 'Total Categorias', value: '3', icon: 'category' },
-  { label: 'Activos', value: '2', icon: 'check_circle' },
-  { label: 'Inactivos', value: '1', icon: 'pause_circle' },
-]
+const resourcePath = '/api/vehicle-types'
+const vehicleTypes = ref<VehicleType[]>([])
 
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const isLoading = ref(false)
+const errorMessage = ref('')
 const filters = reactive({
   description: '',
   status: '',
 })
 const form = reactive<VehicleType>({
-  id: 'VT-004',
-  description: 'Minibus',
+  id: 0,
+  description: '',
   status: 'Active',
 })
 
+const totals = computed(() => [
+  { label: 'Total Categorias', value: String(vehicleTypes.value.length), icon: 'category' },
+  { label: 'Activos', value: String(vehicleTypes.value.filter((item) => item.status === 'Active').length), icon: 'check_circle' },
+  { label: 'Inactivos', value: String(vehicleTypes.value.filter((item) => item.status === 'Inactive').length), icon: 'pause_circle' },
+])
+
+async function loadVehicleTypes() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    vehicleTypes.value = await listResource<VehicleType>(resourcePath)
+  } catch {
+    errorMessage.value = 'No se pudieron cargar los tipos de vehiculos.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
 function openCreateForm() {
   formMode.value = 'create'
-  form.id = 'VT-004'
-  form.description = 'Minibus'
+  form.id = 0
+  form.description = ''
   form.status = 'Active'
   isFormOpen.value = true
 }
 
-function openEditForm(type: VehicleType) {
+function openEditarForm(type: VehicleType) {
   formMode.value = 'edit'
   form.id = type.id
   form.description = type.description
@@ -54,7 +70,7 @@ function closeForm() {
 }
 
 const filteredVehicleTypes = computed(() =>
-  vehicleTypes.filter((type) => {
+  vehicleTypes.value.filter((type) => {
     const descriptionMatches = type.description.toLowerCase().includes(filters.description.toLowerCase().trim())
     const statusMatches = !filters.status || type.status === filters.status
 
@@ -66,10 +82,29 @@ function clearFilters() {
   filters.description = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  if (formMode.value === 'create') {
+    delete (payload as Partial<VehicleType>).id
+    await createResource(resourcePath, payload)
+  } else {
+    await updateResource(resourcePath, payload)
+  }
+  closeForm()
+  await loadVehicleTypes()
+}
+
+async function removeType(type: VehicleType) {
+  await deleteResource(resourcePath, type.id)
+  await loadVehicleTypes()
+}
+
+onMounted(loadVehicleTypes)
 </script>
 
 <template>
-  <AdminShell active-section="vehicle-types" search-placeholder="Search vehicle types..." title="Vehicle Types">
+  <AdminShell active-section="vehicle-types" search-placeholder="Buscar tipos de vehiculo..." title="Tipos de vehiculo">
     <div class="vehicle-types-page">
       <section class="catalog-hero">
         <div>
@@ -78,7 +113,7 @@ function clearFilters() {
         </div>
         <button type="button" @click="openCreateForm">
           <span class="material-symbols-outlined">add</span>
-          Add New Type
+          Agregar tipo
         </button>
       </section>
 
@@ -91,6 +126,8 @@ function clearFilters() {
           </div>
         </article>
       </section>
+      <p v-if="errorMessage" class="catalog-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="catalog-message">Cargando tipos de vehiculos...</p>
 
       <AdminFilterPanel>
         <label>
@@ -102,8 +139,8 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Active</option>
-            <option>Inactive</option>
+            <option value="Active">Activo</option>
+            <option value="Inactive">Inactivo</option>
           </select>
         </label>
 
@@ -126,14 +163,14 @@ function clearFilters() {
           </div>
 
           <div v-for="type in filteredVehicleTypes" :key="type.id" class="catalog-row">
-            <strong>{{ type.id }}</strong>
+            <strong>{{ catalogCode('VT', type.id) }}</strong>
             <span>{{ type.description }}</span>
-            <span class="status-pill" :class="{ inactive: type.status === 'Inactive' }">{{ type.status }}</span>
+            <span class="status-pill" :class="{ inactive: type.status === 'Inactive' }">{{ type.status === 'Active' ? 'Activo' : 'Inactivo' }}</span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(type)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(type)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="Delete">
+              <button type="button" aria-label="Eliminar" @click="removeType(type)">
                 <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
@@ -143,8 +180,8 @@ function clearFilters() {
         <footer class="catalog-footer">
           <span>Mostrando {{ filteredVehicleTypes.length }} de {{ vehicleTypes.length }} tipos de vehiculos</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -154,14 +191,14 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nuevo Tipo de Vehiculo' : 'Editar Tipo de Vehiculo' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label>
               <span>Identificador</span>
-              <input v-model="form.id" type="text" />
+              <input :value="form.id ? catalogCode('VT', form.id) : 'Nuevo'" disabled type="text" />
               <small>Codigo unico del sistema para este tipo de vehiculo.</small>
             </label>
 
@@ -173,8 +210,8 @@ function clearFilters() {
             <label>
               <span>Estado</span>
               <select v-model="form.status">
-                <option>Active</option>
-                <option>Inactive</option>
+                <option value="Active">Activo</option>
+                <option value="Inactive">Inactivo</option>
               </select>
             </label>
 
@@ -184,8 +221,8 @@ function clearFilters() {
             </div>
 
             <footer>
-              <button type="button" @click="closeForm">Cancelar</button>
-              <button type="button" @click="closeForm">Guardar</button>
+              <button type="button" @click="closeForm">Cancelarar</button>
+              <button type="button" @click="saveForm">Guardar</button>
             </footer>
           </aside>
         </div>
@@ -285,6 +322,16 @@ function clearFilters() {
 .summary-grid strong {
   font-size: 1.85rem;
   line-height: 1;
+}
+
+.catalog-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .catalog-card {
@@ -483,3 +530,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

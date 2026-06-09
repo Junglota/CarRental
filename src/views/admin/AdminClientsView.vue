@@ -1,94 +1,73 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import { catalogCode, createResource, deleteResource, listResource, updateResource, type RecordStatus } from '../../services/adminCrud'
 
 type Client = {
-  id: string
+  id: number
   name: string
-  cedula: string
-  creditCard: string
-  creditLimit: string
+  identificationNumber: string
+  creditCardNumber: string
+  creditLimit: number
   personType: 'Fisica' | 'Juridica'
-  status: 'Active' | 'Inactive'
+  status: RecordStatus
 }
 
-const clients: Client[] = [
-  {
-    id: 'CLI-00421',
-    name: 'Roberto Carlos Jimenez',
-    cedula: '001-1234567-8',
-    creditCard: '**** 4218',
-    creditLimit: 'RD$ 125,000',
-    personType: 'Fisica',
-    status: 'Active',
-  },
-  {
-    id: 'CLI-00422',
-    name: 'Inversiones Delta S.R.L',
-    cedula: '1-30-45678-9',
-    creditCard: '**** 8831',
-    creditLimit: 'RD$ 450,000',
-    personType: 'Juridica',
-    status: 'Active',
-  },
-  {
-    id: 'CLI-00423',
-    name: 'Ana Maria Gonzalez',
-    cedula: '031-9988776-2',
-    creditCard: '**** 0904',
-    creditLimit: 'RD$ 95,000',
-    personType: 'Fisica',
-    status: 'Inactive',
-  },
-  {
-    id: 'CLI-00424',
-    name: 'Logistica Central S.A.',
-    cedula: '1-01-77889-0',
-    creditCard: '**** 5532',
-    creditLimit: 'RD$ 700,000',
-    personType: 'Juridica',
-    status: 'Active',
-  },
-]
-
-const totals = [
-  { label: 'Total Clientes', value: '4', icon: 'group' },
-  { label: 'Fisicas', value: '2', icon: 'person' },
-  { label: 'Juridicas', value: '2', icon: 'domain' },
-  { label: 'Activos', value: '3', icon: 'check_circle' },
-]
+const clients = ref<Client[]>([])
+const currencyFormatter = new Intl.NumberFormat('en-US', { currency: 'USD', style: 'currency' })
 
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const isLoading = ref(false)
+const errorMessage = ref('')
 const filters = reactive({
   search: '',
   personType: '',
   status: '',
 })
 const form = reactive<Client>({
-  id: 'CLI-00425',
-  name: 'Nuevo Cliente',
-  cedula: '000-0000000-0',
-  creditCard: '**** 0000',
-  creditLimit: 'RD$ 100,000',
+  id: 0,
+  name: '',
+  identificationNumber: '',
+  creditCardNumber: '',
+  creditLimit: 0,
   personType: 'Fisica',
   status: 'Active',
 })
 
+const totals = computed(() => [
+  { label: 'Total Clientes', value: String(clients.value.length), icon: 'group' },
+  { label: 'Fisicas', value: String(clients.value.filter((item) => item.personType === 'Fisica').length), icon: 'person' },
+  { label: 'Juridicas', value: String(clients.value.filter((item) => item.personType === 'Juridica').length), icon: 'domain' },
+  { label: 'Activos', value: String(clients.value.filter((item) => item.status === 'Active').length), icon: 'check_circle' },
+])
+
+async function loadClients() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    clients.value = await listResource<Client>('/api/clients')
+  } catch {
+    errorMessage.value = 'No se pudieron cargar los clientes.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
 function openCreateForm() {
   formMode.value = 'create'
-  form.id = 'CLI-00425'
-  form.name = 'Nuevo Cliente'
-  form.cedula = '000-0000000-0'
-  form.creditCard = '**** 0000'
-  form.creditLimit = 'RD$ 100,000'
+  form.id = 0
+  form.name = ''
+  form.identificationNumber = ''
+  form.creditCardNumber = ''
+  form.creditLimit = 0
   form.personType = 'Fisica'
   form.status = 'Active'
   isFormOpen.value = true
 }
 
-function openEditForm(client: Client) {
+function openEditarForm(client: Client) {
   formMode.value = 'edit'
   Object.assign(form, client)
   isFormOpen.value = true
@@ -99,10 +78,10 @@ function closeForm() {
 }
 
 const filteredClients = computed(() =>
-  clients.filter((client) => {
+  clients.value.filter((client) => {
     const search = filters.search.toLowerCase().trim()
     const searchMatches =
-      !search || client.name.toLowerCase().includes(search) || client.cedula.toLowerCase().includes(search)
+      !search || client.name.toLowerCase().includes(search) || client.identificationNumber.toLowerCase().includes(search)
     const typeMatches = !filters.personType || client.personType === filters.personType
     const statusMatches = !filters.status || client.status === filters.status
 
@@ -115,10 +94,29 @@ function clearFilters() {
   filters.personType = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  if (formMode.value === 'create') {
+    delete (payload as Partial<Client>).id
+    await createResource('/api/clients', payload)
+  } else {
+    await updateResource('/api/clients', payload)
+  }
+  closeForm()
+  await loadClients()
+}
+
+async function removeClient(client: Client) {
+  await deleteResource('/api/clients', client.id)
+  await loadClients()
+}
+
+onMounted(loadClients)
 </script>
 
 <template>
-  <AdminShell active-section="clients" search-placeholder="Search clients..." title="Clients">
+  <AdminShell active-section="clients" search-placeholder="Buscar clientes..." title="Clientes">
     <div class="clients-page">
       <section class="clients-hero">
         <div>
@@ -136,6 +134,8 @@ function clearFilters() {
           </button>
         </div>
       </section>
+      <p v-if="errorMessage" class="clients-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="clients-message">Cargando clientes...</p>
 
       <section class="summary-grid">
         <article v-for="total in totals" :key="total.label">
@@ -166,8 +166,8 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Active</option>
-            <option>Inactive</option>
+            <option value="Active">Activo</option>
+            <option value="Inactive">Inactivo</option>
           </select>
         </label>
 
@@ -194,18 +194,18 @@ function clearFilters() {
           </div>
 
           <div v-for="client in filteredClients" :key="client.id" class="client-row">
-            <strong>{{ client.id }}</strong>
+            <strong>{{ catalogCode('CLI', client.id) }}</strong>
             <span>{{ client.name }}</span>
-            <span>{{ client.cedula }}</span>
-            <span>{{ client.creditCard }}</span>
+            <span>{{ client.identificationNumber }}</span>
+            <span>{{ client.creditCardNumber }}</span>
             <span>{{ client.personType }}</span>
-            <span>{{ client.creditLimit }}</span>
-            <span class="status-pill" :class="{ inactive: client.status === 'Inactive' }">{{ client.status }}</span>
+            <span>{{ currencyFormatter.format(client.creditLimit) }}</span>
+            <span class="status-pill" :class="{ inactive: client.status === 'Inactive' }">{{ client.status === 'Active' ? 'Activo' : 'Inactivo' }}</span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(client)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(client)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="Delete">
+              <button type="button" aria-label="Eliminar" @click="removeClient(client)">
                 <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
@@ -215,8 +215,8 @@ function clearFilters() {
         <footer class="clients-footer">
           <span>Mostrando {{ filteredClients.length }} de {{ clients.length }} clientes</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -226,14 +226,14 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nuevo Cliente' : 'Editar Cliente' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label>
               <span>Identificador</span>
-              <input v-model="form.id" type="text" />
+              <input :value="form.id ? catalogCode('CLI', form.id) : 'Nuevo'" disabled type="text" />
             </label>
 
             <label>
@@ -243,17 +243,17 @@ function clearFilters() {
 
             <label>
               <span>Cedula / RNC</span>
-              <input v-model="form.cedula" type="text" />
+              <input v-model="form.identificationNumber" type="text" />
             </label>
 
             <label>
               <span>No. Tarjeta CR</span>
-              <input v-model="form.creditCard" type="text" />
+              <input v-model="form.creditCardNumber" type="text" />
             </label>
 
             <label>
               <span>Limite de Credito</span>
-              <input v-model="form.creditLimit" type="text" />
+              <input v-model.number="form.creditLimit" min="0" type="number" />
             </label>
 
             <div class="form-grid">
@@ -268,15 +268,15 @@ function clearFilters() {
               <label>
                 <span>Estado</span>
                 <select v-model="form.status">
-                  <option>Active</option>
-                  <option>Inactive</option>
+                  <option value="Active">Activo</option>
+                  <option value="Inactive">Inactivo</option>
                 </select>
               </label>
             </div>
 
             <footer>
-              <button type="button" @click="closeForm">Cancelar</button>
-              <button type="button" @click="closeForm">Guardar Cliente</button>
+              <button type="button" @click="closeForm">Cancelarar</button>
+              <button type="button" @click="saveForm">Guardar Cliente</button>
             </footer>
           </aside>
         </div>
@@ -389,6 +389,16 @@ function clearFilters() {
 .summary-grid strong {
   font-size: 1.85rem;
   line-height: 1;
+}
+
+.clients-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .clients-card {
@@ -572,3 +582,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

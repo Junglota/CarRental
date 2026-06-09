@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, reactive, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { apiFetch, type AuthUser } from '../../services/api'
 
 const route = useRoute()
+const router = useRouter()
 
 const credentials = reactive({
   email: '',
@@ -11,13 +13,42 @@ const credentials = reactive({
 })
 
 const redirect = computed(() => String(route.query.redirect ?? '/'))
+const isSubmitting = ref(false)
+const errorMessage = ref('')
+
+async function submitLogin() {
+  isSubmitting.value = true
+  errorMessage.value = ''
+
+  try {
+    const user = await apiFetch<AuthUser>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: credentials.email,
+        password: credentials.password,
+      }),
+    })
+
+    if (user.role !== 'Customer') {
+      await apiFetch<void>('/api/auth/logout', { method: 'POST', skipJson: true })
+      errorMessage.value = 'Esta cuenta no pertenece a un cliente.'
+      return
+    }
+
+    await router.push(redirect.value || '/dashboard')
+  } catch {
+    errorMessage.value = 'Credenciales invalidas. Verifica el correo y la contrasena.'
+  } finally {
+    isSubmitting.value = false
+  }
+}
 </script>
 
 <template>
   <main class="min-h-screen bg-background text-on-background font-body-md text-body-md antialiased grid lg:grid-cols-[1fr_520px]">
     <section class="relative min-h-[360px] lg:min-h-screen overflow-hidden">
       <img
-        alt="Luxury vehicle interior"
+        alt="Interior de vehiculo de lujo"
         class="absolute inset-0 w-full h-full object-cover"
         src="https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1800&q=85"
       />
@@ -28,11 +59,11 @@ const redirect = computed(() => String(route.query.redirect ?? '/'))
         </RouterLink>
         <div class="max-w-2xl">
           <p class="font-label-caps text-label-caps text-primary uppercase tracking-widest mb-stack-sm">
-            Client access
+            Acceso de clientes
           </p>
-          <h1 class="font-headline-h1 text-headline-h1">Welcome back.</h1>
+          <h1 class="font-headline-h1 text-headline-h1">Bienvenido de nuevo.</h1>
           <p class="text-on-surface-variant max-w-md mt-stack-md">
-            Sign in to confirm reservations, reuse your verified license profile and manage premium rentals.
+            Inicia sesion para confirmar reservas, reutilizar tu perfil verificado y gestionar tus rentas.
           </p>
         </div>
       </div>
@@ -42,7 +73,7 @@ const redirect = computed(() => String(route.query.redirect ?? '/'))
       <div class="w-full max-w-md mx-auto">
         <RouterLink class="text-on-surface-variant hover:text-primary transition-colors flex items-center gap-2 mb-stack-lg" to="/">
           <span class="material-symbols-outlined text-sm">arrow_back</span>
-          Back home
+          Volver al inicio
         </RouterLink>
 
         <div class="glass-panel rounded-xl p-stack-lg">
@@ -50,42 +81,45 @@ const redirect = computed(() => String(route.query.redirect ?? '/'))
             Login de Cliente
           </p>
           <h2 class="font-headline-h2 text-[2rem] leading-tight font-bold mb-stack-md">
-            Access your account
+            Accede a tu cuenta
           </h2>
 
-          <form class="space-y-stack-md">
+          <form class="space-y-stack-md" @submit.prevent="submitLogin">
             <label class="space-y-stack-sm">
-              <span class="auth-label">Email</span>
+              <span class="auth-label">Correo</span>
               <input v-model="credentials.email" class="auth-control" placeholder="you@email.com" type="email" />
             </label>
             <label class="space-y-stack-sm">
-              <span class="auth-label">Password</span>
-              <input v-model="credentials.password" class="auth-control" placeholder="Enter your password" type="password" />
+              <span class="auth-label">Contrasena</span>
+              <input v-model="credentials.password" class="auth-control" placeholder="Ingresa tu contrasena" type="password" />
             </label>
 
             <div class="flex items-center justify-between gap-stack-sm">
               <label class="flex items-center gap-2 text-on-surface-variant">
                 <input v-model="credentials.remember" class="accent-primary-container" type="checkbox" />
-                Remember me
+                Recordarme
               </label>
-              <a class="text-primary font-semibold" href="#">Forgot password?</a>
+              <a class="text-primary font-semibold" href="#">Olvide mi contrasena</a>
             </div>
 
-            <RouterLink
-              :to="{ name: 'user-dashboard' }"
-              class="w-full bg-primary-container text-on-primary-container py-4 rounded-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all"
+            <p v-if="errorMessage" class="auth-error">{{ errorMessage }}</p>
+
+            <button
+              class="w-full bg-primary-container text-on-primary-container py-4 rounded-lg font-bold hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-60"
+              :disabled="isSubmitting"
+              type="submit"
             >
-              Sign in
-            </RouterLink>
+              {{ isSubmitting ? 'Entrando...' : 'Entrar' }}
+            </button>
           </form>
 
           <div class="border-t border-outline-variant/20 mt-stack-lg pt-stack-md text-center">
-            <p class="text-on-surface-variant mb-stack-sm">Don't have an account?</p>
+            <p class="text-on-surface-variant mb-stack-sm">No tienes una cuenta?</p>
             <RouterLink
               class="text-primary font-bold"
               :to="{ name: 'client-register', query: { redirect } }"
             >
-              Create a new client profile
+              Crear perfil de cliente
             </RouterLink>
           </div>
         </div>
@@ -113,4 +147,15 @@ const redirect = computed(() => String(route.query.redirect ?? '/'))
   color: #f7f7f8;
   padding: 0 0.85rem;
 }
+
+.auth-error {
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  border-radius: 0.5rem;
+  color: #fca5a5;
+  font-weight: 800;
+  padding: 0.85rem 1rem;
+}
 </style>
+
+

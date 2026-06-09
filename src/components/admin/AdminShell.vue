@@ -13,9 +13,6 @@ type AdminSection =
   | 'employees'
   | 'inspections'
   | 'rentals'
-  | 'reports'
-  | 'settings'
-  | 'support'
 
 defineProps<{
   activeSection: AdminSection
@@ -61,3 +58,7 @@ defineProps<{
   }
 }
 </style>
+
+
+
+

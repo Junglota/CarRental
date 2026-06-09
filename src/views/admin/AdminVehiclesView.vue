@@ -1,91 +1,45 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import {
+  catalogCode,
+  createResource,
+  deleteResource,
+  listResource,
+  updateResource,
+  type BaseCatalog,
+} from '../../services/adminCrud'
 
 type Vehicle = {
-  id: string
+  id: number
   description: string
-  chassis: string
-  engine: string
-  plate: string
-  vehicleType: string
-  brand: string
-  model: string
-  fuelType: string
+  chassisNumber: string
+  engineNumber: string
+  plateNumber: string
+  vehicleTypeId: number
+  brandId: number
+  vehicleModelId: number
+  fuelTypeId: number
+  dailyRate: number
   status: 'Available' | 'Rented' | 'Inactive'
-  photo: string
+  photoUrl: string
+  vehicleType?: BaseCatalog
+  brand?: BaseCatalog
+  vehicleModel?: BaseCatalog
+  fuelType?: BaseCatalog
 }
 
-const vehicles: Vehicle[] = [
-  {
-    id: 'V-001',
-    description: 'Toyota Corolla Sedan',
-    chassis: 'CH-90124',
-    engine: 'EN-55210',
-    plate: 'ABC-1234',
-    vehicleType: 'Automovil',
-    brand: 'Toyota',
-    model: 'Corolla',
-    fuelType: 'Gasolina',
-    status: 'Available',
-    photo: 'https://images.unsplash.com/photo-1623869675781-80aa31012a5a?auto=format&fit=crop&w=900&q=85',
-  },
-  {
-    id: 'V-002',
-    description: 'Honda CR-V Luxury',
-    chassis: 'CH-77118',
-    engine: 'EN-88341',
-    plate: 'XYZ-5678',
-    vehicleType: 'Camioneta',
-    brand: 'Honda',
-    model: 'CR-V',
-    fuelType: 'Gasolina',
-    status: 'Rented',
-    photo: 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=85',
-  },
-  {
-    id: 'V-003',
-    description: 'Tesla Model 3 Performance',
-    chassis: 'CH-34001',
-    engine: 'EV-9012',
-    plate: 'EV-9012',
-    vehicleType: 'Automovil',
-    brand: 'Tesla',
-    model: 'Model 3',
-    fuelType: 'Electrico',
-    status: 'Inactive',
-    photo: 'https://images.unsplash.com/photo-1560958089-b8a1929cea89?auto=format&fit=crop&w=900&q=85',
-  },
-  {
-    id: 'V-004',
-    description: 'Kia Sportage X-Line',
-    chassis: 'CH-45670',
-    engine: 'EN-78120',
-    plate: 'KIA-3456',
-    vehicleType: 'Camioneta',
-    brand: 'Kia',
-    model: 'Sportage',
-    fuelType: 'Gasoil',
-    status: 'Available',
-    photo: 'https://images.unsplash.com/photo-1606664515524-ed2f786a0bd6?auto=format&fit=crop&w=900&q=85',
-  },
-]
-
-const totals = [
-  { label: 'Total Flota', value: '4', icon: 'directions_car' },
-  { label: 'Disponibles', value: '2', icon: 'check_circle' },
-  { label: 'Rentados', value: '1', icon: 'key' },
-  { label: 'Inactivos', value: '1', icon: 'pause_circle' },
-]
-
-const vehicleTypes = ['Automovil', 'Camioneta', 'Furgoneta']
-const brands = ['Toyota', 'Honda', 'Kia', 'Tesla']
-const models = ['Corolla', 'CR-V', 'Sportage', 'Model 3']
-const fuelTypes = ['Gasolina', 'Gasoil', 'Gas Natural', 'Electrico']
+const vehicles = ref<Vehicle[]>([])
+const vehicleTypes = ref<BaseCatalog[]>([])
+const brands = ref<BaseCatalog[]>([])
+const models = ref<(BaseCatalog & { brandId: number })[]>([])
+const fuelTypes = ref<BaseCatalog[]>([])
 
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const isLoading = ref(false)
+const errorMessage = ref('')
 const filters = reactive({
   search: '',
   vehicleType: '',
@@ -94,36 +48,72 @@ const filters = reactive({
   status: '',
 })
 const form = reactive<Vehicle>({
-  id: 'V-005',
-  description: 'Nissan Sentra',
-  chassis: 'CH-00000',
-  engine: 'EN-00000',
-  plate: 'NEW-0000',
-  vehicleType: 'Automovil',
-  brand: 'Toyota',
-  model: 'Corolla',
-  fuelType: 'Gasolina',
+  id: 0,
+  description: '',
+  chassisNumber: '',
+  engineNumber: '',
+  plateNumber: '',
+  vehicleTypeId: 0,
+  brandId: 0,
+  vehicleModelId: 0,
+  fuelTypeId: 0,
+  dailyRate: 0,
   status: 'Available',
-  photo: 'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=900&q=85',
+  photoUrl: '',
 })
+
+const totals = computed(() => [
+  { label: 'Total Flota', value: String(vehicles.value.length), icon: 'directions_car' },
+  { label: 'Disponibles', value: String(vehicles.value.filter((item) => item.status === 'Available').length), icon: 'check_circle' },
+  { label: 'Rentados', value: String(vehicles.value.filter((item) => item.status === 'Rented').length), icon: 'key' },
+  { label: 'Inactivos', value: String(vehicles.value.filter((item) => item.status === 'Inactive').length), icon: 'pause_circle' },
+])
+
+const filteredModelOptions = computed(() =>
+  models.value.filter((model) => !form.brandId || model.brandId === form.brandId),
+)
+
+async function loadVehiculos() {
+  isLoading.value = true
+  errorMessage.value = ''
+  try {
+    const [vehicleData, typeData, brandData, modelData, fuelData] = await Promise.all([
+      listResource<Vehicle>('/api/vehicles'),
+      listResource<BaseCatalog>('/api/vehicle-types'),
+      listResource<BaseCatalog>('/api/brands'),
+      listResource<(BaseCatalog & { brandId: number })>('/api/models'),
+      listResource<BaseCatalog>('/api/fuel-types'),
+    ])
+    vehicles.value = vehicleData
+    vehicleTypes.value = typeData
+    brands.value = brandData
+    models.value = modelData
+    fuelTypes.value = fuelData
+  } catch {
+    errorMessage.value = 'No se pudo cargar la flota.'
+  } finally {
+    isLoading.value = false
+  }
+}
 
 function openCreateForm() {
   formMode.value = 'create'
-  form.id = 'V-005'
-  form.description = 'Nissan Sentra'
-  form.chassis = 'CH-00000'
-  form.engine = 'EN-00000'
-  form.plate = 'NEW-0000'
-  form.vehicleType = 'Automovil'
-  form.brand = 'Toyota'
-  form.model = 'Corolla'
-  form.fuelType = 'Gasolina'
+  form.id = 0
+  form.description = ''
+  form.chassisNumber = ''
+  form.engineNumber = ''
+  form.plateNumber = ''
+  form.vehicleTypeId = vehicleTypes.value[0]?.id ?? 0
+  form.brandId = brands.value[0]?.id ?? 0
+  form.vehicleModelId = models.value.find((model) => model.brandId === form.brandId)?.id ?? models.value[0]?.id ?? 0
+  form.fuelTypeId = fuelTypes.value[0]?.id ?? 0
+  form.dailyRate = 0
   form.status = 'Available'
-  form.photo = 'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=900&q=85'
+  form.photoUrl = ''
   isFormOpen.value = true
 }
 
-function openEditForm(vehicle: Vehicle) {
+function openEditarForm(vehicle: Vehicle) {
   formMode.value = 'edit'
   Object.assign(form, vehicle)
   isFormOpen.value = true
@@ -133,17 +123,17 @@ function closeForm() {
   isFormOpen.value = false
 }
 
-const filteredVehicles = computed(() =>
-  vehicles.filter((vehicle) => {
+const filteredVehiculos = computed(() =>
+  vehicles.value.filter((vehicle) => {
     const search = filters.search.toLowerCase().trim()
     const searchMatches =
       !search ||
       vehicle.description.toLowerCase().includes(search) ||
-      vehicle.plate.toLowerCase().includes(search) ||
-      vehicle.chassis.toLowerCase().includes(search)
-    const typeMatches = !filters.vehicleType || vehicle.vehicleType === filters.vehicleType
-    const brandMatches = !filters.brand || vehicle.brand === filters.brand
-    const fuelMatches = !filters.fuelType || vehicle.fuelType === filters.fuelType
+      vehicle.plateNumber.toLowerCase().includes(search) ||
+      vehicle.chassisNumber.toLowerCase().includes(search)
+    const typeMatches = !filters.vehicleType || vehicle.vehicleType?.description === filters.vehicleType
+    const brandMatches = !filters.brand || vehicle.brand?.description === filters.brand
+    const fuelMatches = !filters.fuelType || vehicle.fuelType?.description === filters.fuelType
     const statusMatches = !filters.status || vehicle.status === filters.status
 
     return searchMatches && typeMatches && brandMatches && fuelMatches && statusMatches
@@ -157,10 +147,33 @@ function clearFilters() {
   filters.fuelType = ''
   filters.status = ''
 }
+
+async function saveForm() {
+  const payload = { ...form }
+  delete payload.vehicleType
+  delete payload.brand
+  delete payload.vehicleModel
+  delete payload.fuelType
+  if (formMode.value === 'create') {
+    delete (payload as Partial<Vehicle>).id
+    await createResource('/api/vehicles', payload)
+  } else {
+    await updateResource('/api/vehicles', payload)
+  }
+  closeForm()
+  await loadVehiculos()
+}
+
+async function removeVehicle(vehicle: Vehicle) {
+  await deleteResource('/api/vehicles', vehicle.id)
+  await loadVehiculos()
+}
+
+onMounted(loadVehiculos)
 </script>
 
 <template>
-  <AdminShell active-section="vehicles" search-placeholder="Search fleet..." title="Vehicles">
+  <AdminShell active-section="vehicles" search-placeholder="Buscar flota..." title="Vehiculos">
     <div class="vehicles-page">
       <section class="fleet-hero">
         <div>
@@ -169,7 +182,7 @@ function clearFilters() {
         </div>
         <button type="button" @click="openCreateForm">
           <span class="material-symbols-outlined">add</span>
-          Add Vehicle
+          Agregar vehiculo
         </button>
       </section>
 
@@ -182,6 +195,8 @@ function clearFilters() {
           </div>
         </article>
       </section>
+      <p v-if="errorMessage" class="fleet-message">{{ errorMessage }}</p>
+      <p v-else-if="isLoading" class="fleet-message">Cargando flota...</p>
 
       <AdminFilterPanel>
         <label>
@@ -193,7 +208,7 @@ function clearFilters() {
           <span>Tipo Vehiculo</span>
           <select v-model="filters.vehicleType">
             <option value="">Todos los tipos</option>
-            <option v-for="type in vehicleTypes" :key="type">{{ type }}</option>
+            <option v-for="type in vehicleTypes" :key="type.id">{{ type.description }}</option>
           </select>
         </label>
 
@@ -201,7 +216,7 @@ function clearFilters() {
           <span>Marca</span>
           <select v-model="filters.brand">
             <option value="">Todas las marcas</option>
-            <option v-for="brand in brands" :key="brand">{{ brand }}</option>
+            <option v-for="brand in brands" :key="brand.id">{{ brand.description }}</option>
           </select>
         </label>
 
@@ -209,7 +224,7 @@ function clearFilters() {
           <span>Combustible</span>
           <select v-model="filters.fuelType">
             <option value="">Todos</option>
-            <option v-for="fuel in fuelTypes" :key="fuel">{{ fuel }}</option>
+            <option v-for="fuel in fuelTypes" :key="fuel.id">{{ fuel.description }}</option>
           </select>
         </label>
 
@@ -217,9 +232,9 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Available</option>
-            <option>Rented</option>
-            <option>Inactive</option>
+            <option value="Available">Disponible</option>
+            <option value="Rented">Rentado</option>
+            <option value="Inactive">Inactivo</option>
           </select>
         </label>
 
@@ -245,27 +260,27 @@ function clearFilters() {
             <span>Acciones</span>
           </div>
 
-          <div v-for="vehicle in filteredVehicles" :key="vehicle.id" class="fleet-row">
+          <div v-for="vehicle in filteredVehiculos" :key="vehicle.id" class="fleet-row">
             <span class="vehicle-cell">
-              <img :alt="vehicle.description" :src="vehicle.photo" />
+              <img :alt="vehicle.description" :src="vehicle.photoUrl" />
               <span>
-                <strong>{{ vehicle.id }}</strong>
+                <strong>{{ catalogCode('V', vehicle.id) }}</strong>
                 <small>{{ vehicle.description }}</small>
               </span>
             </span>
-            <span>{{ vehicle.plate }}</span>
-            <span>{{ vehicle.vehicleType }}</span>
-            <span>{{ vehicle.brand }}</span>
-            <span>{{ vehicle.model }}</span>
-            <span>{{ vehicle.fuelType }}</span>
+            <span>{{ vehicle.plateNumber }}</span>
+            <span>{{ vehicle.vehicleType?.description }}</span>
+            <span>{{ vehicle.brand?.description }}</span>
+            <span>{{ vehicle.vehicleModel?.description }}</span>
+            <span>{{ vehicle.fuelType?.description }}</span>
             <span class="status-pill" :class="{ rented: vehicle.status === 'Rented', inactive: vehicle.status === 'Inactive' }">
-              {{ vehicle.status }}
+              {{ vehicle.status === 'Available' ? 'Disponible' : vehicle.status === 'Rented' ? 'Rentado' : 'Inactivo' }}
             </span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(vehicle)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(vehicle)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="Delete">
+              <button type="button" aria-label="Eliminar" @click="removeVehicle(vehicle)">
                 <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
@@ -273,10 +288,10 @@ function clearFilters() {
         </div>
 
         <footer class="fleet-footer">
-          <span>Mostrando {{ filteredVehicles.length }} de {{ vehicles.length }} vehiculos</span>
+          <span>Mostrando {{ filteredVehiculos.length }} de {{ vehicles.length }} vehiculos</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -286,21 +301,21 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nuevo Vehiculo' : 'Editar Vehiculo' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
 
             <label class="photo-field">
               <span>Foto Principal</span>
-              <img :alt="form.description" :src="form.photo" />
-              <input v-model="form.photo" type="url" />
+              <img :alt="form.description" :src="form.photoUrl" />
+              <input v-model="form.photoUrl" type="url" />
               <small>Una sola imagen para landing y listado de vehiculos disponibles.</small>
             </label>
 
             <label>
               <span>Identificador</span>
-              <input v-model="form.id" type="text" />
+              <input :value="form.id ? catalogCode('V', form.id) : 'Nuevo'" disabled type="text" />
             </label>
 
             <label>
@@ -311,32 +326,37 @@ function clearFilters() {
             <div class="form-grid">
               <label>
                 <span>No. Chasis</span>
-                <input v-model="form.chassis" type="text" />
+                <input v-model="form.chassisNumber" type="text" />
               </label>
 
               <label>
                 <span>No. Motor</span>
-                <input v-model="form.engine" type="text" />
+                <input v-model="form.engineNumber" type="text" />
               </label>
             </div>
 
             <label>
               <span>No. Placa</span>
-              <input v-model="form.plate" type="text" />
+              <input v-model="form.plateNumber" type="text" />
+            </label>
+
+            <label>
+              <span>Tarifa Diaria</span>
+              <input v-model.number="form.dailyRate" min="0" type="number" />
             </label>
 
             <div class="form-grid">
               <label>
                 <span>Tipo Vehiculo</span>
-                <select v-model="form.vehicleType">
-                  <option v-for="type in vehicleTypes" :key="type">{{ type }}</option>
+                <select v-model="form.vehicleTypeId">
+                  <option v-for="type in vehicleTypes" :key="type.id" :value="type.id">{{ type.description }}</option>
                 </select>
               </label>
 
               <label>
                 <span>Marca</span>
-                <select v-model="form.brand">
-                  <option v-for="brand in brands" :key="brand">{{ brand }}</option>
+                <select v-model="form.brandId">
+                  <option v-for="brand in brands" :key="brand.id" :value="brand.id">{{ brand.description }}</option>
                 </select>
               </label>
             </div>
@@ -344,15 +364,15 @@ function clearFilters() {
             <div class="form-grid">
               <label>
                 <span>Modelo</span>
-                <select v-model="form.model">
-                  <option v-for="model in models" :key="model">{{ model }}</option>
+                <select v-model="form.vehicleModelId">
+                  <option v-for="model in filteredModelOptions" :key="model.id" :value="model.id">{{ model.description }}</option>
                 </select>
               </label>
 
               <label>
                 <span>Combustible</span>
-                <select v-model="form.fuelType">
-                  <option v-for="fuel in fuelTypes" :key="fuel">{{ fuel }}</option>
+                <select v-model="form.fuelTypeId">
+                  <option v-for="fuel in fuelTypes" :key="fuel.id" :value="fuel.id">{{ fuel.description }}</option>
                 </select>
               </label>
             </div>
@@ -360,15 +380,15 @@ function clearFilters() {
             <label>
               <span>Estado</span>
               <select v-model="form.status">
-                <option>Available</option>
-                <option>Rented</option>
-                <option>Inactive</option>
+                <option value="Available">Disponible</option>
+                <option value="Rented">Rentado</option>
+                <option value="Inactive">Inactivo</option>
               </select>
             </label>
 
             <footer>
-              <button type="button" @click="closeForm">Cancelar</button>
-              <button type="button" @click="closeForm">Guardar Vehiculo</button>
+              <button type="button" @click="closeForm">Cancelarar</button>
+              <button type="button" @click="saveForm">Guardar Vehiculo</button>
             </footer>
           </aside>
         </div>
@@ -468,6 +488,16 @@ function clearFilters() {
 .summary-grid strong {
   font-size: 1.85rem;
   line-height: 1;
+}
+
+.fleet-message {
+  background: #151821;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  color: #aec6ff;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .fleet-card {
@@ -686,3 +716,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

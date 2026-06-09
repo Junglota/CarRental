@@ -1,135 +1,197 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from '../../components/admin/AdminShell.vue'
 import AdminFilterPanel from '../../components/admin/AdminFilterPanel.vue'
+import { getCurrentStaff, type AuthUser } from '../../services/api'
+import { catalogCode, createResource, deleteResource, listResource, updateResource } from '../../services/adminCrud'
 
-type InspectionStatus = 'Pending' | 'Completed' | 'Cancelled'
+type RecordStatus = 'Pending' | 'Completed' | 'Cancelled'
+type FuelLevel = 'Quarter' | 'Half' | 'ThreeQuarters' | 'Full'
 
-type Inspection = {
-  id: string
-  vehicle: string
-  clientId: string
-  client: string
-  scratches: boolean
-  fuel: '1/4' | '1/2' | '3/4' | 'Lleno'
-  spareTire: boolean
-  jack: boolean
-  glassBreaks: boolean
-  tires: {
-    frontLeft: boolean
-    frontRight: boolean
-    rearLeft: boolean
-    rearRight: boolean
-  }
-  date: string
-  employee: string
-  status: InspectionStatus
+type Vehicle = { id: number; description: string; brand?: { description: string }; vehicleModel?: { description: string } }
+type Client = { id: number; name: string; identificationNumber: string }
+type Empleado = { id: number; name: string; position: string }
+type Rental = {
+  id: number
+  rentalNumber: string
+  vehicleId: number
+  clientId: number
+  status: 'Reserved' | 'Active' | 'Returned' | 'Cancelled'
+  vehicle?: Vehicle
+  client?: Client
 }
 
-const inspections: Inspection[] = [
-  {
-    id: 'TRX-8829',
-    vehicle: 'Tesla Model 3',
-    clientId: 'CL-0042',
-    client: 'Carlos Guerrero',
-    scratches: false,
-    fuel: 'Lleno',
-    spareTire: true,
-    jack: true,
-    glassBreaks: false,
-    tires: { frontLeft: true, frontRight: true, rearLeft: true, rearRight: true },
-    date: '2023-10-12',
-    employee: 'Sofia Gomez',
-    status: 'Completed',
-  },
-  {
-    id: 'TRX-8830',
-    vehicle: 'Audi A4',
-    clientId: 'CL-0056',
-    client: 'Maria Sanchez',
-    scratches: true,
-    fuel: '3/4',
-    spareTire: true,
-    jack: true,
-    glassBreaks: false,
-    tires: { frontLeft: true, frontRight: true, rearLeft: true, rearRight: false },
-    date: '2023-10-14',
-    employee: 'Roberto Diaz',
-    status: 'Pending',
-  },
-  {
-    id: 'TRX-8831',
-    vehicle: 'BMW X5',
-    clientId: 'CL-0061',
-    client: 'Pedro Sanchez',
-    scratches: false,
-    fuel: '1/2',
-    spareTire: false,
-    jack: true,
-    glassBreaks: true,
-    tires: { frontLeft: true, frontRight: false, rearLeft: true, rearRight: true },
-    date: '2023-10-14',
-    employee: 'Sofia Gomez',
-    status: 'Cancelled',
-  },
-]
+type Inspection = {
+  id: number
+  transactionNumber: string
+  vehicleId: number
+  clientId: number
+  employeeId: number
+  rentalId: number | null
+  hasScratches: boolean
+  fuelLevel: FuelLevel
+  hasSpareTire: boolean
+  hasJack: boolean
+  hasGlassBreaks: boolean
+  frontLeftTireOk: boolean
+  frontRightTireOk: boolean
+  rearLeftTireOk: boolean
+  rearRightTireOk: boolean
+  inspectionDate: string
+  status: RecordStatus
+  vehicle?: Vehicle
+  client?: Client
+  employee?: Empleado
+  rental?: Rental
+}
 
-const totals = [
-  { label: 'Total Inspecciones', value: '3', icon: 'fact_check' },
-  { label: 'Pendientes', value: '1', icon: 'pending_actions' },
-  { label: 'Completadas', value: '1', icon: 'check_circle' },
-  { label: 'Canceladas', value: '1', icon: 'cancel' },
-]
-
+const inspections = ref<Inspection[]>([])
+const vehicles = ref<Vehicle[]>([])
+const clients = ref<Client[]>([])
+const employees = ref<Empleado[]>([])
+const rentals = ref<Rental[]>([])
+const user = ref<AuthUser | null>(null)
 const isFormOpen = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
+const message = ref('')
+
 const filters = reactive({
-  vehicle: '',
+  vehicleId: '',
   client: '',
   dateFrom: '',
   dateTo: '',
-  employee: '',
+  employeeId: '',
   status: '',
 })
+
 const form = reactive<Inspection>({
-  id: 'TRX-8832',
-  vehicle: 'Honda Civic',
-  clientId: 'CL-0070',
-  client: 'Ana Martinez',
-  scratches: false,
-  fuel: 'Lleno',
-  spareTire: true,
-  jack: true,
-  glassBreaks: false,
-  tires: { frontLeft: true, frontRight: true, rearLeft: true, rearRight: true },
-  date: '2023-10-15',
-  employee: 'Roberto Diaz',
+  id: 0,
+  transactionNumber: '',
+  vehicleId: 0,
+  clientId: 0,
+  employeeId: 0,
+  rentalId: null,
+  hasScratches: false,
+  fuelLevel: 'Full',
+  hasSpareTire: true,
+  hasJack: true,
+  hasGlassBreaks: false,
+  frontLeftTireOk: true,
+  frontRightTireOk: true,
+  rearLeftTireOk: true,
+  rearRightTireOk: true,
+  inspectionDate: new Date().toISOString().slice(0, 10),
   status: 'Pending',
 })
 
-const vehicles = ['Tesla Model 3', 'Audi A4', 'BMW X5', 'Honda Civic']
-const clients = [
-  { id: 'CL-0042', name: 'Carlos Guerrero' },
-  { id: 'CL-0056', name: 'Maria Sanchez' },
-  { id: 'CL-0061', name: 'Pedro Sanchez' },
-  { id: 'CL-0070', name: 'Ana Martinez' },
+const fuelLevels: Array<{ value: FuelLevel; label: string }> = [
+  { value: 'Quarter', label: '1/4' },
+  { value: 'Half', label: '1/2' },
+  { value: 'ThreeQuarters', label: '3/4' },
+  { value: 'Full', label: 'Lleno' },
 ]
-const employees = ['Sofia Gomez', 'Roberto Diaz', 'Admin User']
+
+const isEmpleadoUser = computed(() => user.value?.role === 'Employee')
+
+const availableDevueltaRentals = computed(() =>
+  rentals.value.filter((rental) => {
+    const belongsToCurrentInspection = formMode.value === 'edit' && rental.id === form.rentalId
+    const hasInspection = inspections.value.some((inspection) => inspection.rentalId === rental.id && inspection.id !== form.id)
+
+    return rental.status === 'Returned' && (belongsToCurrentInspection || !hasInspection)
+  }),
+)
+
+const selectedRental = computed(() => rentals.value.find((rental) => rental.id === Number(form.rentalId)) ?? null)
+const selectedVehicleName = computed(() => vehicleName(selectedRental.value?.vehicle ?? vehicles.value.find((item) => item.id === form.vehicleId)))
+const selectedClientName = computed(() => selectedRental.value?.client?.name ?? clients.value.find((item) => item.id === form.clientId)?.name ?? 'Cliente no asignado')
+const selectedEmpleadoName = computed(() => employees.value.find((item) => item.id === form.employeeId)?.name ?? user.value?.fullName ?? 'Empleado no asignado')
+
+const totals = computed(() => [
+  { label: 'Total Inspecciones', value: String(inspections.value.length), icon: 'fact_check' },
+  { label: 'Pendientes', value: String(inspections.value.filter((item) => item.status === 'Pending').length), icon: 'pending_actions' },
+  { label: 'Completadas', value: String(inspections.value.filter((item) => item.status === 'Completed').length), icon: 'check_circle' },
+  { label: 'Canceladas', value: String(inspections.value.filter((item) => item.status === 'Cancelled').length), icon: 'cancel' },
+])
+
+const filteredInspecciones = computed(() =>
+  inspections.value.filter((inspection) => {
+    const client = filters.client.toLowerCase().trim()
+    const inspectionDate = inspection.inspectionDate.slice(0, 10)
+    const clientMatches =
+      !client ||
+      inspection.client?.name.toLowerCase().includes(client) ||
+      inspection.client?.identificationNumber.toLowerCase().includes(client) ||
+      catalogCode('CLI', inspection.clientId).toLowerCase().includes(client)
+
+    return (
+      (!filters.vehicleId || inspection.vehicleId === Number(filters.vehicleId)) &&
+      clientMatches &&
+      (!filters.employeeId || inspection.employeeId === Number(filters.employeeId)) &&
+      (!filters.status || inspection.status === filters.status) &&
+      (!filters.dateFrom || inspectionDate >= filters.dateFrom) &&
+      (!filters.dateTo || inspectionDate <= filters.dateTo)
+    )
+  }),
+)
+
+function vehicleName(vehicle?: Vehicle) {
+  if (!vehicle) return 'Vehiculo no asignado'
+  return [vehicle.brand?.description, vehicle.vehicleModel?.description, vehicle.description].filter(Boolean).join(' ')
+}
+
+function dateOnly(value: string) {
+  return value.slice(0, 10)
+}
+
+async function loadData() {
+  const currentUser = await getCurrentStaff()
+  user.value = currentUser
+
+  const employeeDataPromise = currentUser.role === 'Admin'
+    ? listResource<Empleado>('/api/employees')
+    : Promise.resolve([
+        {
+          id: currentUser.employeeId ?? 0,
+          name: currentUser.fullName,
+          position: 'Employee',
+        },
+      ])
+
+  const [inspectionData, vehicleData, clientData, employeeData, rentalData] = await Promise.all([
+    listResource<Inspection>('/api/inspections'),
+    listResource<Vehicle>('/api/vehicles'),
+    listResource<Client>('/api/clients'),
+    employeeDataPromise,
+    listResource<Rental>('/api/rentals'),
+  ])
+
+  inspections.value = inspectionData
+  vehicles.value = vehicleData
+  clients.value = clientData
+  employees.value = employeeData
+  rentals.value = rentalData
+}
 
 function resetForm() {
-  form.id = 'TRX-8832'
-  form.vehicle = 'Honda Civic'
-  form.clientId = 'CL-0070'
-  form.client = 'Ana Martinez'
-  form.scratches = false
-  form.fuel = 'Lleno'
-  form.spareTire = true
-  form.jack = true
-  form.glassBreaks = false
-  form.tires = { frontLeft: true, frontRight: true, rearLeft: true, rearRight: true }
-  form.date = '2023-10-15'
-  form.employee = 'Roberto Diaz'
+  form.id = 0
+  form.transactionNumber = ''
+  form.vehicleId = 0
+  form.clientId = 0
+  form.employeeId = isEmpleadoUser.value ? user.value?.employeeId ?? 0 : employees.value[0]?.id ?? 0
+  form.rentalId = availableDevueltaRentals.value[0]?.id ?? null
+  form.hasScratches = false
+  form.fuelLevel = 'Full'
+  form.hasSpareTire = true
+  form.hasJack = true
+  form.hasGlassBreaks = false
+  form.frontLeftTireOk = true
+  form.frontRightTireOk = true
+  form.rearLeftTireOk = true
+  form.rearRightTireOk = true
+  form.inspectionDate = new Date().toISOString().slice(0, 10)
   form.status = 'Pending'
+  applyRentalToForm()
 }
 
 function openCreateForm() {
@@ -138,21 +200,13 @@ function openCreateForm() {
   isFormOpen.value = true
 }
 
-function openEditForm(inspection: Inspection) {
+function openEditarForm(inspection: Inspection) {
   formMode.value = 'edit'
-  form.id = inspection.id
-  form.vehicle = inspection.vehicle
-  form.clientId = inspection.clientId
-  form.client = inspection.client
-  form.scratches = inspection.scratches
-  form.fuel = inspection.fuel
-  form.spareTire = inspection.spareTire
-  form.jack = inspection.jack
-  form.glassBreaks = inspection.glassBreaks
-  form.tires = { ...inspection.tires }
-  form.date = inspection.date
-  form.employee = inspection.employee
-  form.status = inspection.status
+  Object.assign(form, {
+    ...inspection,
+    inspectionDate: dateOnly(inspection.inspectionDate),
+    rentalId: inspection.rentalId ?? null,
+  })
   isFormOpen.value = true
 }
 
@@ -160,33 +214,76 @@ function closeForm() {
   isFormOpen.value = false
 }
 
-const filteredInspections = computed(() =>
-  inspections.filter((inspection) => {
-    const client = filters.client.toLowerCase().trim()
-    const vehicleMatches = !filters.vehicle || inspection.vehicle === filters.vehicle
-    const clientMatches =
-      !client || inspection.client.toLowerCase().includes(client) || inspection.clientId.toLowerCase().includes(client)
-    const employeeMatches = !filters.employee || inspection.employee === filters.employee
-    const statusMatches = !filters.status || inspection.status === filters.status
-    const fromMatches = !filters.dateFrom || inspection.date >= filters.dateFrom
-    const toMatches = !filters.dateTo || inspection.date <= filters.dateTo
+function applyRentalToForm() {
+  const rental = selectedRental.value
+  if (!rental) {
+    form.vehicleId = 0
+    form.clientId = 0
+    return
+  }
 
-    return vehicleMatches && clientMatches && employeeMatches && statusMatches && fromMatches && toMatches
-  }),
-)
+  form.vehicleId = rental.vehicleId
+  form.clientId = rental.clientId
+}
+
+function payload() {
+  return {
+    id: form.id,
+    transactionNumber: form.transactionNumber,
+    vehicleId: Number(form.vehicleId),
+    clientId: Number(form.clientId),
+    employeeId: Number(form.employeeId),
+    rentalId: form.rentalId ? Number(form.rentalId) : null,
+    hasScratches: form.hasScratches,
+    fuelLevel: form.fuelLevel,
+    hasSpareTire: form.hasSpareTire,
+    hasJack: form.hasJack,
+    hasGlassBreaks: form.hasGlassBreaks,
+    frontLeftTireOk: form.frontLeftTireOk,
+    frontRightTireOk: form.frontRightTireOk,
+    rearLeftTireOk: form.rearLeftTireOk,
+    rearRightTireOk: form.rearRightTireOk,
+    inspectionDate: form.inspectionDate,
+    status: form.status,
+  }
+}
+
+async function saveForm(status?: RecordStatus) {
+  if (status) form.status = status
+  applyRentalToForm()
+
+  if (formMode.value === 'create') {
+    await createResource('/api/inspections', payload())
+    message.value = 'Inspeccion creada correctamente.'
+  } else {
+    await updateResource('/api/inspections', payload())
+    message.value = 'Inspeccion actualizada correctamente.'
+  }
+
+  await loadData()
+  closeForm()
+}
+
+async function removeInspection(inspection: Inspection) {
+  await deleteResource('/api/inspections', inspection.id)
+  message.value = 'Inspeccion eliminada correctamente.'
+  await loadData()
+}
 
 function clearFilters() {
-  filters.vehicle = ''
+  filters.vehicleId = ''
   filters.client = ''
   filters.dateFrom = ''
   filters.dateTo = ''
-  filters.employee = ''
+  filters.employeeId = ''
   filters.status = ''
 }
+
+onMounted(loadData)
 </script>
 
 <template>
-  <AdminShell active-section="inspections" search-placeholder="Search inspections..." title="Inspections">
+  <AdminShell active-section="inspections" search-placeholder="Buscar inspecciones..." title="Inspecciones">
     <div class="inspections-page">
       <section class="inspections-hero">
         <div>
@@ -205,6 +302,8 @@ function clearFilters() {
         </div>
       </section>
 
+      <p v-if="message" class="inspections-message">{{ message }}</p>
+
       <section class="summary-grid">
         <article v-for="total in totals" :key="total.label">
           <span class="material-symbols-outlined">{{ total.icon }}</span>
@@ -218,9 +317,9 @@ function clearFilters() {
       <AdminFilterPanel>
         <label>
           <span>Vehiculo</span>
-          <select v-model="filters.vehicle">
+          <select v-model="filters.vehicleId">
             <option value="">Todos los vehiculos</option>
-            <option v-for="vehicle in vehicles" :key="vehicle">{{ vehicle }}</option>
+            <option v-for="vehicle in vehicles" :key="vehicle.id" :value="vehicle.id">{{ vehicleName(vehicle) }}</option>
           </select>
         </label>
 
@@ -241,9 +340,9 @@ function clearFilters() {
 
         <label>
           <span>Empleado</span>
-          <select v-model="filters.employee">
+          <select v-model="filters.employeeId">
             <option value="">Todos los empleados</option>
-            <option v-for="employee in employees" :key="employee">{{ employee }}</option>
+            <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.name }}</option>
           </select>
         </label>
 
@@ -251,9 +350,9 @@ function clearFilters() {
           <span>Estado</span>
           <select v-model="filters.status">
             <option value="">Todos los estados</option>
-            <option>Pending</option>
-            <option>Completed</option>
-            <option>Cancelled</option>
+            <option value="Pending">Pendiente</option>
+            <option value="Completed">Completada</option>
+            <option value="Cancelled">Cancelada</option>
           </select>
         </label>
 
@@ -282,37 +381,37 @@ function clearFilters() {
             <span>Acciones</span>
           </div>
 
-          <div v-for="inspection in filteredInspections" :key="inspection.id" class="inspection-row">
-            <strong>#{{ inspection.id }}</strong>
-            <span>{{ inspection.vehicle }}</span>
+          <div v-for="inspection in filteredInspecciones" :key="inspection.id" class="inspection-row">
+            <strong>#{{ inspection.transactionNumber }}</strong>
+            <span>{{ vehicleName(inspection.vehicle) }}</span>
             <span>
-              {{ inspection.client }}
-              <small>{{ inspection.clientId }}</small>
+              {{ inspection.client?.name }}
+              <small>{{ catalogCode('CLI', inspection.clientId) }}</small>
             </span>
-            <span>{{ inspection.date }}</span>
-            <span>{{ inspection.employee }}</span>
+            <span>{{ dateOnly(inspection.inspectionDate) }}</span>
+            <span>{{ inspection.employee?.name }}</span>
             <span
               class="status-pill"
               :class="{ pending: inspection.status === 'Pending', cancelled: inspection.status === 'Cancelled' }"
             >
-              {{ inspection.status }}
+              {{ inspection.status === 'Pending' ? 'Pendiente' : inspection.status === 'Completed' ? 'Completada' : 'Cancelada' }}
             </span>
             <span class="action-buttons">
-              <button type="button" aria-label="Edit" @click="openEditForm(inspection)">
+              <button type="button" aria-label="Editar" @click="openEditarForm(inspection)">
                 <span class="material-symbols-outlined">edit</span>
               </button>
-              <button type="button" aria-label="More">
-                <span class="material-symbols-outlined">more_vert</span>
+              <button type="button" aria-label="Eliminar" @click="removeInspection(inspection)">
+                <span class="material-symbols-outlined">delete</span>
               </button>
             </span>
           </div>
         </div>
 
         <footer class="inspection-footer">
-          <span>Mostrando {{ filteredInspections.length }} de {{ inspections.length }} inspecciones</span>
+          <span>Mostrando {{ filteredInspecciones.length }} de {{ inspections.length }} inspecciones</span>
           <div>
-            <button type="button">Previous</button>
-            <button type="button">Next</button>
+            <button type="button">Anterior</button>
+            <button type="button">Siguiente</button>
           </div>
         </footer>
       </section>
@@ -322,7 +421,7 @@ function clearFilters() {
           <aside class="form-card" aria-modal="true" role="dialog">
             <header>
               <h2>{{ formMode === 'create' ? 'Nueva Inspeccion' : 'Editar Inspeccion' }}</h2>
-              <button type="button" aria-label="Close" @click="closeForm">
+              <button type="button" aria-label="Cerrar" @click="closeForm">
                 <span class="material-symbols-outlined">close</span>
               </button>
             </header>
@@ -330,66 +429,53 @@ function clearFilters() {
             <section class="form-section">
               <h3>Datos Generales</h3>
               <label>
-                <span>Identificador Transaccion</span>
-                <input v-model="form.id" type="text" />
+                <span>Renta Asociada</span>
+                <select v-model.number="form.rentalId" @change="applyRentalToForm">
+                  <option :value="null" disabled>Seleccione una renta retornada</option>
+                  <option v-for="rental in availableDevueltaRentals" :key="rental.id" :value="rental.id">
+                    {{ rental.rentalNumber }} - {{ vehicleName(rental.vehicle) }}
+                  </option>
+                </select>
               </label>
 
               <label>
                 <span>Fecha</span>
-                <input v-model="form.date" type="date" />
+                <input v-model="form.inspectionDate" type="date" />
               </label>
 
               <label>
                 <span>Vehiculo</span>
-                <select v-model="form.vehicle">
-                  <option v-for="vehicle in vehicles" :key="vehicle">{{ vehicle }}</option>
-                </select>
+                <input :value="selectedVehicleName" disabled type="text" />
               </label>
 
-              <div class="form-grid">
-                <label>
-                  <span>Identificador Cliente</span>
-                  <select v-model="form.clientId">
-                    <option v-for="client in clients" :key="client.id" :value="client.id">
-                      {{ client.id }}
-                    </option>
-                  </select>
-                </label>
-
-                <label>
-                  <span>Cliente</span>
-                  <select v-model="form.client">
-                    <option v-for="client in clients" :key="client.name">{{ client.name }}</option>
-                  </select>
-                </label>
-              </div>
+              <label>
+                <span>Cliente</span>
+                <input :value="selectedClientName" disabled type="text" />
+              </label>
             </section>
 
             <section class="form-section">
               <h3>Verificacion Tecnica</h3>
               <div class="check-grid">
-                <label><input v-model="form.scratches" type="checkbox" /> Tiene Ralladuras</label>
-                <label><input v-model="form.spareTire" type="checkbox" /> Tiene Goma Repuesta</label>
-                <label><input v-model="form.jack" type="checkbox" /> Tiene Gato</label>
-                <label><input v-model="form.glassBreaks" type="checkbox" /> Tiene Roturas Cristal</label>
+                <label><input v-model="form.hasScratches" type="checkbox" /> Tiene Ralladuras</label>
+                <label><input v-model="form.hasSpareTire" type="checkbox" /> Tiene Goma Repuesta</label>
+                <label><input v-model="form.hasJack" type="checkbox" /> Tiene Gato</label>
+                <label><input v-model="form.hasGlassBreaks" type="checkbox" /> Tiene Roturas Cristal</label>
               </div>
 
               <label>
                 <span>Cantidad Combustible</span>
-                <select v-model="form.fuel">
-                  <option>1/4</option>
-                  <option>1/2</option>
-                  <option>3/4</option>
-                  <option>Lleno</option>
+                <select v-model="form.fuelLevel">
+                  <option v-for="fuel in fuelLevels" :key="fuel.value" :value="fuel.value">{{ fuel.label }}</option>
                 </select>
               </label>
 
               <div class="tires-box">
                 <span>Estado de Gomas</span>
-                <label><input v-model="form.tires.frontLeft" type="checkbox" /> Frontal Izquierda</label>
-                <label><input v-model="form.tires.frontRight" type="checkbox" /> Frontal Derecha</label>
-                <label><input v-model="form.tires.rearLeft" type="checkbox" /> Trasera Izquierda</label>
-                <label><input v-model="form.tires.rearRight" type="checkbox" /> Trasera Derecha</label>
+                <label><input v-model="form.frontLeftTireOk" type="checkbox" /> Frontal Izquierda</label>
+                <label><input v-model="form.frontRightTireOk" type="checkbox" /> Frontal Derecha</label>
+                <label><input v-model="form.rearLeftTireOk" type="checkbox" /> Trasera Izquierda</label>
+                <label><input v-model="form.rearRightTireOk" type="checkbox" /> Trasera Derecha</label>
               </div>
             </section>
 
@@ -397,24 +483,25 @@ function clearFilters() {
               <h3>Gestion Administrativa</h3>
               <label>
                 <span>Empleado Inspeccion</span>
-                <select v-model="form.employee">
-                  <option v-for="employee in employees" :key="employee">{{ employee }}</option>
+                <input v-if="isEmpleadoUser" :value="selectedEmpleadoName" disabled type="text" />
+                <select v-else v-model.number="form.employeeId">
+                  <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.name }}</option>
                 </select>
               </label>
 
               <label>
                 <span>Estado</span>
                 <select v-model="form.status">
-                  <option>Pending</option>
-                  <option>Completed</option>
-                  <option>Cancelled</option>
+                  <option value="Pending">Pendiente</option>
+                  <option value="Completed">Completada</option>
+                  <option value="Cancelled">Cancelada</option>
                 </select>
               </label>
             </section>
 
             <footer>
-              <button type="button" @click="closeForm">Borrador</button>
-              <button type="button" @click="closeForm">Finalizar Inspeccion</button>
+              <button type="button" @click="saveForm('Pending')">Borrador</button>
+              <button type="button" @click="saveForm('Completed')">Finalizar Inspeccion</button>
             </footer>
           </aside>
         </div>
@@ -483,6 +570,16 @@ function clearFilters() {
 .hero-actions button:last-child {
   background: #f1b94b;
   color: #15110a;
+}
+
+.inspections-message {
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.25);
+  border-radius: 8px;
+  color: #74f0a0;
+  font-weight: 800;
+  margin: 0 0 18px;
+  padding: 12px 14px;
 }
 
 .summary-grid {
@@ -760,3 +857,9 @@ function clearFilters() {
   }
 }
 </style>
+
+
+
+
+
+

@@ -5,29 +5,29 @@
         <span class="material-symbols-outlined">directions_car</span>
         <span>
           <strong>RentCar Admin</strong>
-          <small>Fleet Management Portal</small>
+          <small>Portal de gestion de flota</small>
         </span>
       </RouterLink>
 
       <div class="login-heading">
-        <p>Administrator Access</p>
-        <h1>Sign in to command operations.</h1>
+        <p>Acceso operativo</p>
+        <h1>Inicia sesion para gestionar la operacion.</h1>
       </div>
 
-      <form class="login-form">
+      <form class="login-form" @submit.prevent="login">
         <label>
-          <span>Business Email</span>
+          <span>Correo institucional</span>
           <div>
             <span class="material-symbols-outlined">mail</span>
-            <input type="email" value="admin@rentcar.local" />
+            <input v-model="credentials.email" autocomplete="username" type="email" />
           </div>
         </label>
 
         <label>
-          <span>Password</span>
+          <span>Contrasena</span>
           <div>
             <span class="material-symbols-outlined">lock</span>
-            <input type="password" value="rentcar-admin" />
+            <input v-model="credentials.password" autocomplete="current-password" type="password" />
             <span class="material-symbols-outlined">visibility</span>
           </div>
         </label>
@@ -35,15 +35,19 @@
         <div class="login-options">
           <label>
             <input type="checkbox" checked />
-            Remember this device
+            Recordar este dispositivo
           </label>
-          <a href="#">Forgot password?</a>
+          <a href="#">Olvide mi contrasena</a>
         </div>
 
-        <RouterLink class="login-button" to="/admin/employees">Sign In</RouterLink>
+        <p v-if="errorMessage" class="login-error">{{ errorMessage }}</p>
+
+        <button class="login-button" :disabled="isSubmitting" type="submit">
+          {{ isSubmitting ? 'Entrando...' : 'Entrar' }}
+        </button>
       </form>
 
-      <div class="login-divider"><span>or continue with</span></div>
+      <div class="login-divider"><span>o continuar con</span></div>
 
       <div class="provider-grid">
         <button type="button">Google</button>
@@ -51,23 +55,66 @@
       </div>
 
       <footer>
-        <span>Don't have an administrator account?</span>
-        <a href="#">Contact System Admin</a>
+        <span>No tienes una cuenta operativa?</span>
+        <a href="#">Contacta al administrador</a>
       </footer>
     </section>
 
     <aside class="login-visual">
       <div>
-        <p>Operations Overview</p>
+        <p>Resumen operativo</p>
         <strong>87.5%</strong>
-        <span>fleet utilization</span>
+        <span>utilizacion de flota</span>
       </div>
     </aside>
   </main>
 </template>
 
 <script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { apiFetch, type AuthUser } from '../../services/api'
+
+const route = useRoute()
+const router = useRouter()
+
+const credentials = reactive({
+  email: 'admin1@rentcar.local',
+  password: 'admin',
+  remember: true,
+})
+
+const isSubmitting = ref(false)
+const errorMessage = ref('')
+const redirect = computed(() => String(route.query.redirect ?? '/admin/dashboard'))
+
+async function login() {
+  errorMessage.value = ''
+  isSubmitting.value = true
+
+  try {
+    const user = await apiFetch<AuthUser>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: credentials.email,
+        password: credentials.password,
+      }),
+    })
+
+    if (user.role !== 'Admin' && user.role !== 'Employee') {
+      await apiFetch<void>('/api/auth/logout', { method: 'POST', skipJson: true })
+      errorMessage.value = 'Esta cuenta no tiene permisos operativos.'
+      return
+    }
+
+    await router.push(redirect.value || '/admin/dashboard')
+  } catch {
+    errorMessage.value = 'Credenciales invalidas o API no disponible.'
+  } finally {
+    isSubmitting.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -195,12 +242,28 @@ footer a {
 
 .login-button {
   background: #f1b94b;
+  border: 0;
   border-radius: 8px;
   color: #15110a;
   font-weight: 950;
   margin-top: 6px;
   padding: 16px;
   text-align: center;
+}
+
+.login-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.login-error {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.26);
+  border-radius: 8px;
+  color: #fca5a5;
+  font-weight: 800;
+  margin: 0;
+  padding: 12px 14px;
 }
 
 .login-divider {
@@ -280,3 +343,7 @@ footer {
   }
 }
 </style>
+
+
+
+
